@@ -1,0 +1,22 @@
+PYTHON ?= python3
+JOT ?= $(CURDIR)/build/jetsoftime
+JOT_REF := 3af9a5a8fa5db7cd47740c791fa6580f7a4efa44
+OUTPUT ?= $(CURDIR)/extracted/snes/chrono-trigger-dialogue-fa.txt
+
+.PHONY: verify-rom bootstrap extract
+verify-rom:
+	@test -n "$(ROM)" || { echo "Set ROM=/absolute/path/to/rom-or-zip"; exit 1; }
+	$(PYTHON) tools/verify_rom.py "$(ROM)"
+
+bootstrap:
+	@if [ ! -e "$(JOT)" ]; then git clone https://github.com/Pseudoarc/jetsoftime.git "$(JOT)"; fi
+	@git -C "$(JOT)" cat-file -e "$(JOT_REF)^{commit}"
+	@git -C "$(JOT)" -c advice.detachedHead=false checkout --detach "$(JOT_REF)"
+
+extract: verify-rom
+	@test "$$(git -C "$(JOT)" rev-parse HEAD)" = "$(JOT_REF)"
+	@mkdir -p "$$(dirname -- "$(OUTPUT)")"
+	@rom="$(ROM)"; output="$(OUTPUT)"; \
+	case "$$rom" in /*) ;; *) rom="$$PWD/$$rom";; esac; \
+	case "$$output" in /*) ;; *) output="$$PWD/$$output";; esac; \
+	cd "$(JOT)/sourcefiles" && PYTHONPATH=. $(PYTHON) "$(CURDIR)/tools/extraction/export_dialogue.py" "$$rom" "$$output"

@@ -1,0 +1,10 @@
+{
+  "region": "USA",
+  "revision": "1.0",
+  "mapping": "HiROM",
+  "size": 4194304,
+  "crc32": "2D206BF7",
+  "md5": "a2bc447961e52fd2227baed164f729dc",
+  "sha1": "de5822f4f2f7a55acb8926d4c0eaa63d5d989312",
+  "sha256": "06d1c2b06b716052c5596aaa0c2e5632a027fee1a9a28439e509f813c30829a9"
+}

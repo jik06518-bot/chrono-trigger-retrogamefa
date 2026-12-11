@@ -1,0 +1,10 @@
+/roms/
+/extracted/
+/build/
+/release/
+/chrono-trigger-dialogue-fa.txt
+*.sfc
+*.smc
+*.nds
+*.zip
+__pycache__/
