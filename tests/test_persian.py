@@ -3,7 +3,7 @@ import unicodedata
 
 from PIL import Image
 
-from tools.text.keyboard import ALPHABET, DIGITS, FIRST_CODE, GRID_ROWS, menu_tiles
+from tools.text.keyboard import ALPHABET, DIGITS, EMPTY_KEY, FIRST_CODE, GRID_ROWS, menu_tiles
 
 from tools.text.persian import UnsupportedText, encode_dialogue, encode_menu, shape
 
@@ -12,11 +12,16 @@ class FixedWidthFont:
     def __init__(self):
         self.by_char = {}
 
-    def bitmap(self, char):
+    def bitmap(self, char, *, compact=False):
         return 6, b""
 
     def index(self, char):
         return self.by_char.setdefault(char, len(self.by_char) + 1)
+
+
+class TwoWidthFont(FixedWidthFont):
+    def bitmap(self, char, *, compact=False):
+        return (4 if compact else 6), b""
 
 
 class PersianTextTests(unittest.TestCase):
@@ -25,6 +30,18 @@ class PersianTextTests(unittest.TestCase):
         separated = [unicodedata.decomposition(char).split()[0] for char in shape("ب‌بب")]
         self.assertEqual(joined, ["<initial>", "<medial>", "<final>"])
         self.assertEqual(separated, ["<isolated>", "<initial>", "<final>"])
+
+    def test_lam_alef_respects_word_join_and_zwnj(self):
+        self.assertEqual(shape("لا"), "ﻻ")
+        self.assertEqual(shape("بلا")[-1], "ﻼ")
+        self.assertEqual(len(shape("ل‌ا")), 2)
+
+    def test_compact_line_keeps_delay_and_preserves_standard_short_row(self):
+        font = TwoWidthFont()
+        encoded = encode_dialogue("ب" * 22 + "{delay 2}" + "ب" * 22 + "{line break}ا", font)
+        self.assertEqual(encoded.count(b"\x02\xff"), 44)
+        self.assertIn(b"\x03\x02", encoded)
+        self.assertEqual(encoded[-6:], bytes((6, 2, 231, 1, font.by_char[shape("ا")], 0)))
 
     def test_dynamic_name_and_newline_bytecode(self):
         font = FixedWidthFont()
@@ -51,7 +68,7 @@ class PersianTextTests(unittest.TestCase):
         self.assertEqual(len(ALPHABET), len(set(ALPHABET)))
         self.assertEqual(FIRST_CODE + ALPHABET.index(DIGITS[0]), 0x95)
         self.assertEqual(FIRST_CODE + len(ALPHABET) - 1, 0x9E)
-        self.assertEqual(set(ALPHABET), set("".join(GRID_ROWS).replace(" ", "")))
+        self.assertEqual(set(ALPHABET), set("".join(GRID_ROWS)) - {" ", EMPTY_KEY})
         self.assertTrue(all(len(row) == 10 for row in GRID_ROWS))
 
     def test_tile_planes_and_second_row(self):

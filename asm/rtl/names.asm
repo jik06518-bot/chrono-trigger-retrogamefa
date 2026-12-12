@@ -22,7 +22,7 @@ org $C2E419
 
 assert read4($C2E330) == $FFC9ACBF
 org $C2E330
-    jsl FaKeyboardKey
+    jml FaKeyboardKey
 
 assert read4($C2F04A) == $AB7E7EF4
 org $C2F04A
@@ -90,10 +90,15 @@ FaKeyboardGrid:
     and #$00FF
     cmp #$00EF
     beq .space
+    cmp #$00FE
+    beq .no_key
     clc
     adc #!first_tile-!first_name_code
     bra .put
 .space:
+    lda #!first_tile+47
+    bra .put
+.no_key:
     lda #$00FF
 .put:
     sta.w $0000,y
@@ -198,17 +203,21 @@ FaNameCursor:
 
 FaKeyboardKey:
     lda.l $FFC9AC,x
-    pha
-    lda.w $0F06
-    bne .done
+    cmp #$FE
+    beq .ignore
+    ldy.w $0F06
+    bne .enter
+    cmp #$EF
+    beq .ignore
     stz.w $0F01
     stz.w $0F02
     stz.w $0F03
     stz.w $0F04
     stz.w $0F05
-.done:
-    pla
-    rtl
+.enter:
+    jml $C2E334
+.ignore:
+    jml $C2E348
 
 ; The stock name drawer has already allocated five tiles and saved
 ; caller registers. Use dedicated isolated tiles in its small name field.
@@ -560,6 +569,37 @@ FaBuildNameGlyphs:
     bcs .ready
     jmp .letter
 .ready:
+    ldx #$0000
+    ldy #$0000
+    stz $66
+.measure:
+    phx
+    lda $41,x
+    rep #$20
+    and #$00FF
+    tax
+    sep #$20
+    lda.l !width_table,x
+    clc
+    adc $66
+    sta $66
+    plx
+    inx
+    inx
+    iny
+    tya
+    cmp !subleft
+    bcc .measure
+    lda $66
+    cmp #$38                       ; standard five-character name budget + 1
+    bcc .fits
+    lda #$02
+.compact:
+    dex
+    dex
+    sta $40,x
+    bne .compact
+.fits:
     rts
 
 ; Reverse numeric runs before the surrounding RTL glyph pass.

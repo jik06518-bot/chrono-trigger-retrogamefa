@@ -32,6 +32,11 @@ for start, stop in ((0xFB50, 0xFE00), (0xFE70, 0xFEFD)):
         if len(parts) == 2 and parts[0][1:-1] in STYLES:
             FORMS.setdefault(chr(int(parts[1], 16)), {})[parts[0][1:-1]] = char
 
+LAM_ALEF = {
+    "آ": ("ﻵ", "ﻶ"), "أ": ("ﻷ", "ﻸ"), "إ": ("ﻹ", "ﻺ"), "ا": ("ﻻ", "ﻼ"),
+}
+
+
 NORMALIZE = str.maketrans({
     "ي": "ی", "ى": "ی", "ك": "ک", "ۀ": "ه", "…": "...",
     "“": "«", "”": "»", "’": "'", "\u00a0": " ",
@@ -47,15 +52,26 @@ def shape(text):
     text = ud.normalize("NFC", text.translate(NORMALIZE))
     text = "".join(c for c in text if ud.category(c) != "Mn")
     result = []
-    for i, char in enumerate(text):
+    units = []
+    i = 0
+    while i < len(text):
+        char = text[i]
+        following = text[i + 1:i + 2]
+        if char == "ل" and following in LAM_ALEF:
+            iso, final = LAM_ALEF[following]
+            units.append((char, {"isolated": iso, "final": final}))
+            i += 2
+        else:
+            units.append((char, FORMS.get(char, {})))
+            i += 1
+    for i, (char, forms) in enumerate(units):
         if char == ZWNJ:
             continue
-        forms = FORMS.get(char)
         if not forms:
             result.append(char)
             continue
-        previous = FORMS.get(text[i - 1], {}) if i else {}
-        following = FORMS.get(text[i + 1], {}) if i + 1 < len(text) else {}
+        previous = units[i - 1][1] if i else {}
+        following = units[i + 1][1] if i + 1 < len(units) else {}
         joins_right = "initial" in previous and "final" in forms
         joins_left = "initial" in forms and "final" in following
         form = ("medial" if joins_right else "initial") if joins_left else (
@@ -65,66 +81,139 @@ def shape(text):
     return "".join(result)
 
 
-def glyph_ink(font, char, *, height, baseline, max_width, threshold):
-    """Render at 4x resolution before snapping stems and dots to pixels."""
+def glyph_coverage(
+    font, char, *, height, baseline, max_width, vertical_grid=None, body_grid=None
+):
+    """Sample a supersampled outline while keeping its baseline on the grid."""
     left, top, right, bottom = font.getbbox(char, anchor="ls")
-    above = max(baseline * 4, -top)
-    below = max((height - baseline) * 4, bottom)
+    if vertical_grid is None:
+        above = max(baseline * 4, -top)
+        below = max((height - baseline) * 4, bottom)
+    else:
+        above, below = vertical_grid
     canvas = Image.new("L", (max(1, right - left), above + below))
     ImageDraw.Draw(canvas).text((-left, above), char, font=font, fill=255, anchor="ls")
     width = min(max_width, max(2, round(canvas.width / 4)))
     small = Image.new("L", (width, height))
-    for start, stop, rows, y in (
-        (0, above, baseline, 0), (above, canvas.height, height - baseline, baseline)
-    ):
+    bands = [(0, above, baseline, 0), (above, canvas.height, height - baseline, baseline)]
+    if body_grid is not None:
+        # Keep the bowls taller without moving the shared cap or baseline.
+        body, rows = body_grid
+        bands[:1] = [
+            (0, above - body, baseline - rows, 0),
+            (above - body, above, rows, baseline - rows),
+        ]
+    for start, stop, rows, y in bands:
         half = canvas.crop((0, start, canvas.width, stop))
         small.paste(half.resize((width, rows), Image.Resampling.LANCZOS), (0, y))
-    return small.point(lambda pixel: 255 if pixel >= threshold else 0)
+    return small
 
+
+def glyph_ink(font, char, *, height, baseline, max_width, threshold):
+    coverage = glyph_coverage(font, char, height=height, baseline=baseline, max_width=max_width)
+    return coverage.point(lambda pixel: 255 if pixel >= threshold else 0)
+
+
+def strengthen_strokes(alpha):
+    """Strengthen stems and bowls without joining separated dots to them."""
+    width, height = alpha.size
+    core = alpha.point(lambda pixel: 255 if pixel >= 116 else 0)
+    result = alpha.copy()
+    for y in range(1, height - 2):
+        for x in range(1, width - 1):
+            if all(core.getpixel((x + offset, y)) for offset in (-1, 0, 1)):
+                if not any(core.getpixel((x, row)) for row in (y + 1, y + 2)):
+                    result.putpixel((x, y + 1), 200)
+    for x in range(width - 1):
+        for y in range(1, height - 2):
+            if all(core.getpixel((x, row)) for row in (y - 1, y, y + 1, y + 2)):
+                next_pixel = core.getpixel((x + 2, y)) if x + 2 < width else 0
+                if not core.getpixel((x + 1, y)) and not next_pixel:
+                    result.putpixel((x + 1, y), 200)
+    return result
 
 
 class PixelFont:
-    """RetroFA Dialogue, a variable-width 12-row SNES font."""
+    """RetroFA Dialogue, a 12-row variable-width font with two widths."""
 
-    def __init__(self, path, punctuation_path):
-        self.font = ImageFont.truetype(str(path), 46, layout_engine=ImageFont.Layout.BASIC)
-        self.punctuation = ImageFont.truetype(
-            str(punctuation_path), 42, layout_engine=ImageFont.Layout.BASIC
-        )
+    def __init__(self, path, punctuation_path, unixel_path, yekan_path, samim_path):
+        basic = ImageFont.Layout.BASIC
+        self.vazir = ImageFont.truetype(str(path), 51, layout_engine=basic)
+        self.vazir_metrics = ImageFont.truetype(str(path), 46, layout_engine=basic)
+        self.arad = ImageFont.truetype(str(punctuation_path), 42, layout_engine=basic)
+        self.unixel = ImageFont.truetype(str(unixel_path), 50, layout_engine=basic)
+        self.samim = ImageFont.truetype(str(samim_path), 48, layout_engine=basic)
+        self.yekan = ImageFont.truetype(str(yekan_path), 46, layout_engine=basic)
         self.glyphs = {}
 
-    @lru_cache(maxsize=256)
-    def bitmap(self, char):
+    @lru_cache(maxsize=512)
+    def bitmap(self, char, *, compact=False):
         if char == " ":
-            return 3, bytes(24), bytes(24)
+            return (3 if compact else 5), bytes(24), bytes(24)
         if ud.category(char) in {"Cc", "Cf", "Cs", "Co", "Cn"}:
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        is_arabic_letter = ud.category(char).startswith("L") and "ARABIC" in ud.name(char, "")
-        if ud.category(char).startswith("L") and not (is_arabic_letter or char.isascii()):
+        is_persian = ud.category(char).startswith("L") and "ARABIC" in ud.name(char, "")
+        if ud.category(char).startswith("L") and not (is_persian or char.isascii()):
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        face = self.font if is_arabic_letter else self.punctuation
-        ink = glyph_ink(face, char, height=12, baseline=8, max_width=10, threshold=96)
-        if not ink.getbbox():
+        if is_persian:
+            face, grid = self.vazir, (49, 24)
+        elif char.isdigit() or char in "٬٫":
+            face, grid = self.arad, (38, 17)
+        elif char in "،؛؟«»":
+            face, grid = self.samim, (40, 18)
+        elif char == "-":
+            face, grid = self.unixel, (44, 18)
+        else:
+            face, grid = self.yekan, (40, 18)
+        alpha = glyph_coverage(
+            face, char, height=12, baseline=8, max_width=12, vertical_grid=grid,
+            body_grid=(22, 5) if is_persian else None,
+        )
+        ink_box = alpha.point(lambda pixel: 255 if pixel >= 112 else 0).getbbox()
+        if not ink_box:
             raise UnsupportedText(f"empty glyph U+{ord(char):04X}")
         style = ud.decomposition(char).split()[:1]
         left_join = style in (["<medial>"], ["<initial>"])
         right_join = style in (["<medial>"], ["<final>"])
-        width = ink.width
+        left = 0 if left_join else ink_box[0]
+        right = alpha.width if right_join else ink_box[2]
+        alpha = alpha.crop((left, 0, right, 12))
+
+        before = int(not left_join)
+        after = int(not right_join)
+        advance = min(12, max(2, alpha.width) + before + after)
+        if compact:
+            previous_face = self.vazir_metrics if is_persian else self.arad
+            left, _, right, _ = previous_face.getbbox(char, anchor="ls")
+            advance = max(2, min(10, round((right - left) / 4))) + before
+            if advance <= before + after + 1:
+                before = 0
+
+        width = advance - before - after
+        if width != alpha.width:
+            alpha = alpha.resize((width, 12), Image.Resampling.BOX)
         if left_join:
-            ink.putpixel((0, 7), 255)
+            alpha.putpixel((0, 7), 255)
         if right_join:
-            ink.putpixel((width - 1, 7), 255)
-        advance = width if left_join else width + 1
+            alpha.putpixel((width - 1, 7), 255)
+
         left_plane, right_plane = bytearray(), bytearray()
         previous = 0
         for y in range(12):
-            fill = sum(0x800 >> x for x in range(width) if ink.getpixel((x, y)))
-            # The stock text palette uses colour 3 for the face and 1 for shadow.
-            shadow = ((fill >> 1) | previous) & (0xFFF << (12 - min(12, advance)))
+            fill = 0
+            fringe = 0
+            for x in range(width):
+                pixel = alpha.getpixel((x, y))
+                if pixel >= 104:
+                    fill |= 0x800 >> (x + before)
+                elif pixel >= 76:
+                    fringe |= 0x800 >> (x + before)
+            # 3 is the bright core. Use a softer edge and a one-row shadow.
+            plane0 = fill | (previous & ~fringe)
+            plane1 = fill | fringe
             previous = fill
-            outline = fill | shadow
-            left_plane.extend((outline >> 4, fill >> 4))
-            right_plane.extend((outline & 15, fill & 15))
+            left_plane.extend((plane0 >> 4, plane1 >> 4))
+            right_plane.extend((plane0 & 15, plane1 & 15))
         return advance, bytes(left_plane), bytes(right_plane)
 
     def index(self, char):
@@ -134,10 +223,10 @@ class PixelFont:
             self.glyphs[char] = len(self.glyphs) + 1
         return self.glyphs[char]
 
-    def tables(self):
+    def tables(self, *, compact=False):
         rows, widths, right = bytearray(256 * 24), bytearray(256), bytearray(128 * 24)
         for char, index in self.glyphs.items():
-            width, pixels, nibble = self.bitmap(char)
+            width, pixels, nibble = self.bitmap(char, compact=compact)
             widths[index] = width
             rows[index * 24:(index + 1) * 24] = pixels
             for y, value in enumerate(nibble):
@@ -167,33 +256,47 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
             raise UnsupportedText(f"control {piece}")
     commands.append(("".join(line), None))
 
-    # Validate the whole string before allocating any font indices.
+    # Fit each physical line as a unit. Delays do not reset its pen.
     rows = []
-    pen = right_edge
+    row = []
     for line, tag in commands:
         visual = get_display(shape(line), base_dir="R")
-        row = []
         for char in reversed(visual):
             if 0xE000 + 0x13 <= ord(char) <= 0xE000 + 0x20:
-                pen -= NAME_WIDTH
-                row.extend(((ord(char) - 0xE000,), (2, 1)))
+                row.append((ord(char) - 0xE000, 2, 1))
             else:
-                pen -= font.bitmap(char)[0]
                 row.append(char)
-            if pen < LEFT_EDGE:
-                raise UnsupportedText("line exceeds the dialogue box")
-        if tag in BREAKS:
-            row.extend(((BREAKS[tag],), (2, right_edge)))
-            pen = right_edge
-        elif tag:
+        if tag in BREAKS or tag is None:
+            rows.append((row, tag))
+            row = []
+        else:
             delay = int(tag.removeprefix("delay "))
             if delay > 255:
                 raise UnsupportedText("delay exceeds one byte")
             row.append((3, delay))
-        rows.extend(row)
+
+    encoded_rows = []
+    available = right_edge - LEFT_EDGE
+    for row, tag in rows:
+        def width(compact):
+            return sum(
+                font.bitmap(op, compact=compact)[0] if isinstance(op, str)
+                else NAME_WIDTH if len(op) == 3 else 0
+                for op in row
+            )
+
+        compact = width(False) > available
+        if compact and width(True) > available:
+            raise UnsupportedText("line exceeds the dialogue box")
+        encoded_rows.append((row, tag, compact))
+
     data = bytearray((2, right_edge))
-    for op in rows:
-        data.extend((1, font.index(op)) if isinstance(op, str) else op)
+    for row, tag, compact in encoded_rows:
+        prefix = (2, 0xFF) if compact else (1,)
+        for op in row:
+            data.extend((*prefix, font.index(op)) if isinstance(op, str) else op)
+        if tag is not None:
+            data.extend((BREAKS[tag], 2, right_edge))
     data.append(0)
     return data
 
@@ -206,10 +309,14 @@ def encode_menu(lines, font, right_edge):
             result.append(BREAKS["linebreak+0"])
         visual = get_display(shape(line), base_dir="R")
         left = right_edge - sum(font.bitmap(char)[0] for char in visual)
-        if left < LEFT_EDGE:
-            raise UnsupportedText("line exceeds the menu prompt")
+        compact = left < LEFT_EDGE
+        if compact:
+            left = right_edge - sum(font.bitmap(char, compact=True)[0] for char in visual)
+            if left < LEFT_EDGE:
+                raise UnsupportedText("line exceeds the menu prompt")
         result.extend((2, left))
+        prefix = (2, 0xFF) if compact else (1,)
         for char in visual:
-            result.extend((1, font.index(char)))
+            result.extend((*prefix, font.index(char)))
     result.append(0)
     return result

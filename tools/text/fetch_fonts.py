@@ -22,6 +22,21 @@ SOURCES = (
         "Fonts/Font Family/RooyinFree-Bold.ttf",
         "7544d722e6771dfcf4669050bd202d657a7b887f9516c97c4a0bf10f2ad458c7",
     ),
+    (
+        "MDarvishi5124/Unixel", "8b826de3f93d5981df9bdf6d471fd694d909f5a5",
+        "font/unixel-Regular.ttf",
+        "9790977667195b2cfe53f764d90438fd7c1f6542b5c4c0c28f2986ca83eaaa8b",
+    ),
+    (
+        "DediData/Yekan-Font", "d25d796fd4862d5e9a6426669a603807dfa3805f",
+        "Yekan.ttf",
+        "60858c0b6d5d8a94e2869e10173050e1920b550e4321dda228acf7dd6737cfb5",
+    ),
+    (
+        "rastikerdar/samim-font", "ee3ab5791d96818e0311d82e43a4887a059507e4",
+        "dist/Samim-Medium.ttf",
+        "00b91524be48d2f1db7eb3067fe12a3dafb71ff69c0fc043fd6181a5809edf61",
+    ),
 )
 
 

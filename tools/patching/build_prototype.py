@@ -96,7 +96,7 @@ def load_translation(path):
     return grouped
 
 
-def insert_event(base, expanded, address, rows, font, skipped, validated):
+def insert_event(base, expanded, address, rows, font, skipped, validated, compact_entries):
     event = Event.from_rom(base, address)
     indices = event.orig_str_indices
     opcodes = list(commands(event))
@@ -133,7 +133,10 @@ def insert_event(base, expanded, address, rows, font, skipped, validated):
                 raise UnsupportedText("empty translation")
             if tags(row["fa"]) != tags(source):
                 raise UnsupportedText("control sequence differs from source")
-            strings[new_index] = encode_dialogue(row["fa"], font)
+            encoded = encode_dialogue(row["fa"], font)
+            strings[new_index] = encoded
+            if b"\x02\xff" in encoded:
+                compact_entries.append(row["id"])
             inserted.append(row["id"])
         except UnsupportedText as error:
             skipped[str(error)] += 1
@@ -162,9 +165,9 @@ def insert_menu_prompts(expanded, font):
     offsets = (0x02E4D2, 0x02E5F0)
     expected = bytes.fromhex("A23BCF8E0D02A9FF8D0F02")
     prompts = [
-        ("A افزودن حرف، B پاک کردن", "برای تأیید نام، Start را بزن."),
-        ("دشمن‌ها حمله می‌کنند،", "حتی اگر آماده نباشی!"),
-        ("با حوصله آیتم انتخاب کن", "و با برنامه بجنگ."),
+        ("با A حرف بزن؛ با B پاک کن.", "با Start نام را تأیید کن."),
+        ("دشمن حمله می‌کند،", "حتی اگر آماده نباشی!"),
+        ("با حوصله آیتم بردار.", "با برنامه بجنگ."),
     ]
     strings = [encode_menu(lines, font, right_edge=181) for lines in prompts]
     table_size = 2 * len(strings)
@@ -221,6 +224,9 @@ def main():
     parser.add_argument("--font", type=Path, required=True)
     parser.add_argument("--arad", type=Path, required=True)
     parser.add_argument("--rooyin", type=Path, required=True)
+    parser.add_argument("--unixel", type=Path, required=True)
+    parser.add_argument("--yekan", type=Path, required=True)
+    parser.add_argument("--samim", type=Path, required=True)
     parser.add_argument("--asar", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--location", type=lambda s: int(s, 16), action="append",
@@ -231,7 +237,7 @@ def main():
     grouped = load_translation(args.translation)
     rom = bytearray(base + bytes(0x200000))
     expanded = Expansion(rom)
-    font = PixelFont(args.font, args.arad)
+    font = PixelFont(args.font, args.arad, args.unixel, args.yekan, args.samim)
     index_by_event = defaultdict(set)
     locations = args.location if args.location else range(0x200)
     for location in locations:
@@ -239,13 +245,15 @@ def main():
         index = int.from_bytes(base[0x360008 + location * 14:0x36000A + location * 14], "little")
         index_by_event[address].add(index)
     # A pointer alias outside a restricted selection must still use its own table entry.
-    skipped, inserted, validated = Counter(), [], []
+    skipped, inserted, validated, compact_entries = Counter(), [], [], []
     selected = 0
     for address, rows in grouped.items():
         if address not in index_by_event:
             continue
         selected += len(rows)
-        result = insert_event(base, expanded, address, rows, font, skipped, validated)
+        result = insert_event(
+            base, expanded, address, rows, font, skipped, validated, compact_entries
+        )
         if result is None:
             continue
         new_address, ids = result
@@ -262,17 +270,21 @@ def main():
     insert_default_names(rom, font)
     keyboard, name_forms, grid, preview_tiles = keyboard_assets(args.rooyin, font)
     pixels, widths, right = font.tables()
+    compact_pixels, compact_widths, compact_right = font.tables(compact=True)
+    rom[0x419000:0x41A800] = compact_pixels
+    rom[0x41A800:0x41A900] = compact_widths
+    rom[0x41B000:0x41BC00] = compact_right
     rom[0x414000:0x414000 + len(right)] = right
     rom[0x415000:0x415000 + len(keyboard)] = keyboard
     rom[0x417000:0x417000 + len(preview_tiles)] = preview_tiles
     rom[0x415600:0x415600 + len(name_forms)] = name_forms
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
-    choices = battle_choice_assets(args.rooyin)
+    choices = battle_choice_assets(args.samim)
     rom[0x415800:0x415800 + len(choices)] = choices
-    guide = keyboard_guide_assets(args.rooyin)
+    guide = keyboard_guide_assets(args.samim)
     rom[0x415A00:0x415A00 + len(guide)] = guide
-    title = battle_title_assets(args.rooyin)
+    title = battle_title_assets(args.unixel)
     rom[0x416000:0x416000 + len(title)] = title
     if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):
         raise ValueError("unexpected title graphics DMA record")
@@ -294,6 +306,9 @@ def main():
         "retrofa-dialogue.2bpp": pixels,
         "retrofa-dialogue-widths.bin": widths,
         "retrofa-dialogue-right.2bpp": right,
+        "retrofa-dialogue-compact.2bpp": compact_pixels,
+        "retrofa-dialogue-compact-widths.bin": compact_widths,
+        "retrofa-dialogue-compact-right.2bpp": compact_right,
         "retrofa-keyboard.4bpp": keyboard,
         "retrofa-name-preview.4bpp": preview_tiles,
         "retrofa-mode-labels.4bpp": choices,
@@ -325,12 +340,14 @@ def main():
         "selected": selected, "source_validated": len(validated),
         "inserted": len(inserted), "skipped": dict(skipped),
         "inserted_ids": inserted, "glyphs": len(font.glyphs),
+        "entries_with_compact_lines": len(compact_entries),
+        "compact_entry_ids": compact_entries,
         "expansion_end": f"{expanded.cursor:06X}",
         "target_sha256": sha256(target).hexdigest(),
         "bps_sha256": sha256(patch).hexdigest(),
     }
     output_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print({key: value for key, value in report.items() if key != "inserted_ids"})
+    print({key: value for key, value in report.items() if key not in {"inserted_ids", "compact_entry_ids"}})
 
 
 if __name__ == "__main__":

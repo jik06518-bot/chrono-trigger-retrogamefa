@@ -16,6 +16,8 @@ exhirom
 !glyph_data = $412000
 !width_table = $413800
 !right_data = $414000
+!compact_offset = $7000
+!compact_widths = !width_table+!compact_offset
 !names = $413A00
 !name_table_bytes = 12*9
 !subptr = $37
@@ -71,7 +73,7 @@ org $C2E5E4
     nop
 
 org $410000
-; $02 xx sets the pen. Operand $01 restores the end of a Latin name.
+; $02 xx sets the pen, $02 $01 restores the name pen, $02 $FF xx draws a narrow glyph.
 ; $01 xx follows the game's existing wide-character dispatch.
 FaControl:
     cpy #$0002
@@ -82,6 +84,8 @@ FaControl:
     cmp #!end_text_bank
     bcs .original
     lda [!text]
+    cmp #$FF
+    beq .compact
     cmp #$01
     bne .set_pen
     lda !name_end
@@ -94,6 +98,10 @@ FaControl:
     lda #$0000
     sep #$20
     jml $C258B2
+.compact:
+    rep #$20
+    inc !text
+    sep #$20
 .original:
     tya
     xba
@@ -103,8 +111,9 @@ FaControl:
 ; Carry is set only for our wide glyphs. Accumulator is 8 bit.
 IsFaGlyph:
     lda !glyph_hi
-    cmp #$01
-    bne .no
+    beq .no
+    cmp #$03
+    bcs .no
     jsr IsNameBuffer
     bcs .yes
     lda !bank
@@ -129,9 +138,18 @@ FaGlyph:
     sep #$20
     jsr IsCustomForward
     bcs .positioned
+    lda !glyph_hi
+    cmp #$02
+    beq .compact_width
     lda !pen
     sec
     sbc.l !width_table,x
+    bra .set_pen
+.compact_width:
+    lda !pen
+    sec
+    sbc.l !compact_widths,x
+.set_pen:
     sta !pen
 .positioned:
     rep #$20
@@ -156,6 +174,19 @@ FaGlyph:
     adc $6C
     adc.w #(!right_data&$FFFF)
     sta !right
+    lda !glyph
+    and #$FF00
+    cmp #$0200
+    bne .ready
+    lda !font
+    clc
+    adc.w #!compact_offset
+    sta !font
+    lda !right
+    clc
+    adc.w #!compact_offset
+    sta !right
+.ready:
     jml $C25DE7
 .original:
     rep #$20
@@ -184,9 +215,18 @@ FaAdvance:
     and #$00FF
     tax
     sep #$20
+    lda !glyph_hi
+    cmp #$02
+    beq .compact
     lda !pen
     clc
     adc.l !width_table,x
+    bra .set_pen
+.compact:
+    lda !pen
+    clc
+    adc.l !compact_widths,x
+.set_pen:
     sta !pen
 .done:
     jml $C25E30
