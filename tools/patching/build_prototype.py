@@ -272,7 +272,7 @@ def main():
     insert_menu_prompts(expanded, font)
     insert_default_names(rom)
     window_tiles, window_palette = install_window(rom)
-    keyboard, name_forms, grid, preview_tiles = keyboard_assets(args.rooyin, font)
+    keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
     pixels, widths, right = font.tables()
     compact_pixels, compact_widths, compact_right = font.tables(compact=True)
     rom[0x419000:0x41A800] = compact_pixels
@@ -280,15 +280,17 @@ def main():
     rom[0x41B000:0x41BC00] = compact_right
     rom[0x414000:0x414000 + len(right)] = right
     rom[0x415000:0x415000 + len(keyboard)] = keyboard
-    rom[0x417000:0x417000 + len(preview_tiles)] = preview_tiles
+    rom[0x41C000:0x41C000 + len(wide_keyboard)] = wide_keyboard
+    rom[0x417000:0x419000] = preview_tiles[:0x2000]
+    rom[0x41E000:0x420000] = preview_tiles[0x2000:]
     rom[0x415600:0x415600 + len(name_forms)] = name_forms
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
-    choices = battle_choice_assets(args.samim)
+    choices = battle_choice_assets(args.samim, font.vazir_metrics)
     rom[0x415800:0x415800 + len(choices)] = choices
-    guide = keyboard_guide_assets(args.samim)
+    guide = keyboard_guide_assets(args.samim, font.vazir_metrics)
     rom[0x415A00:0x415A00 + len(guide)] = guide
-    title = battle_title_assets(args.unixel)
+    title = battle_title_assets(args.unixel, font.vazir_metrics)
     rom[0x416000:0x416000 + len(title)] = title
     if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):
         raise ValueError("unexpected title graphics DMA record")
@@ -314,6 +316,7 @@ def main():
         "retrofa-dialogue-compact-widths.bin": compact_widths,
         "retrofa-dialogue-compact-right.2bpp": compact_right,
         "retrofa-keyboard.4bpp": keyboard,
+        "retrofa-naming-grid.4bpp": wide_keyboard,
         "retrofa-name-preview.4bpp": preview_tiles,
         "retrofa-mode-labels.4bpp": choices,
         "retrofa-mode-title.4bpp": title,

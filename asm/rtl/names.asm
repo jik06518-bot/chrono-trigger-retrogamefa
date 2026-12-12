@@ -7,6 +7,9 @@
 !name_table = $415600
 !space_glyph = $4157F0
 !first_tile = $01B0
+!grid_tile = $0260
+!grid_rom = $C000
+!grid_size = $1800
 !name_buf = $0240
 !digit0 = $95
 !name_editor = $0F00
@@ -94,18 +97,32 @@ FaKeyboardGrid:
     beq .space
     cmp #$00FE
     beq .no_key
+    sec
+    sbc.w #!first_name_code
+    asl
+    asl
     clc
-    adc #!first_tile-!first_name_code
+    adc.w #!grid_tile
     bra .put
 .space:
-    lda #!first_tile+47
+    lda.w #!grid_tile+(47*4)
     bra .put
 .no_key:
     lda #$00FF
+    sta.w $0000,y
+    sta.w $0002,y
+    sta.w $0040,y
+    sta.w $0042,y
+    bra .advance
 .put:
     sta.w $0000,y
-    lda #$00FF
+    inc
     sta.w $0002,y
+    inc
+    sta.w $0040,y
+    inc
+    sta.w $0042,y
+.advance:
     iny
     iny
     iny
@@ -177,9 +194,10 @@ FaQueueTiles:
     rts
 
 FaTileRecords:
-    dw !keyboard_vram, !keyboard_rom&$FFFF
+    ; Only the naming screen uses this otherwise unreferenced tile range.
+    dw !grid_tile*16, !grid_rom
     db $41
-    dw !keyboard_size
+    dw !grid_size
     db $00
     dw !keyboard_vram, $5800
     db $41
@@ -191,7 +209,7 @@ FaTileRecords:
     db $00
     dw $1A00, $9890
     db $7E
-    dw $00A0
+    dw $0140
     db $00
 
 FaNameCursor:
@@ -238,6 +256,22 @@ FaMenuName:
     bne .stock
     jsr FaEditorDefault
     bcs .persian
+    ; The stock one-row drawer also handles the cleared name field.
+    ; Remove the upper row of our two-row preview when falling back to it.
+    rep #$20
+    phx
+    phy
+    ldy #$0005
+    lda #$00FF
+.clear_top:
+    sta.l $7DFFC0,x
+    inx
+    inx
+    dey
+    bne .clear_top
+    ply
+    plx
+    sep #$20
 .stock:
     jml $C2F04F
 .persian:
@@ -405,7 +439,7 @@ FaPutMenuNameTile:
     rts
 
 ; Only the naming screen uses this connected preview. Its original
-; keyboard text scratch holds five 4bpp tiles until the next VBlank.
+; keyboard text scratch holds five 4bpp tiles for each of two rows.
 FaDrawNamePreview:
     phx
     phd
@@ -425,7 +459,7 @@ FaDrawNamePreview:
     jsr FaBuildNameGlyphs
     rep #$20
     pld
-    ldx #$009E
+    ldx #$013E
 .clear:
     stz.w $9890,x
     dex
@@ -455,10 +489,22 @@ FaDrawNamePreview:
     clc
     adc #$7000
     tax
+    phx
     ldy $04
     lda #$001F
     mvn $7E,$41
     sty $04
+    tya
+    clc
+    adc #$0080
+    tay
+    plx
+    txa
+    clc
+    adc #$7000
+    tax
+    lda #$001F
+    mvn $7E,$41
     inc $00
     inc $00
     dec $02
@@ -472,8 +518,12 @@ FaDrawNamePreview:
     ora #$01A0
     ldy #$0005
 .show:
+    sta.l $7DFFC0,x
+    clc
+    adc #$0005
     sta.l $7E0000,x
-    inc
+    sec
+    sbc #$0004
     inx
     inx
     dey

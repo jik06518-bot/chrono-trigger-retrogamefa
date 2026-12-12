@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
+from tools.text.pixel_grid import MarkLayoutError, joining_edges, mark_for, persian_tile
 
 RIGHT_EDGE = 231
 LEFT_EDGE = 12
@@ -171,9 +172,7 @@ class PixelFont:
         ink_box = alpha.point(lambda pixel: 255 if pixel >= 112 else 0).getbbox()
         if not ink_box:
             raise UnsupportedText(f"empty glyph U+{ord(char):04X}")
-        style = ud.decomposition(char).split()[:1]
-        left_join = style in (["<medial>"], ["<initial>"])
-        right_join = style in (["<medial>"], ["<final>"])
+        left_join, right_join = joining_edges(char)
         left = 0 if left_join else ink_box[0]
         right = alpha.width if right_join else ink_box[2]
         alpha = alpha.crop((left, 0, right, 12))
@@ -189,13 +188,19 @@ class PixelFont:
                 before = 0
 
         width = advance - before - after
-        if width != alpha.width:
+        if is_persian:
+            if mark_for(char) and width < 3:
+                # Preserve the advance while giving narrow accents three columns.
+                before = 0
+                after = max(0, advance - 3)
+                width = advance - after
+            tile = dict(width=width, height=12, baseline=8, joins=(left_join, right_join))
+            try:
+                alpha = persian_tile(self.unixel, char, threshold=78, **tile)
+            except MarkLayoutError:
+                alpha = persian_tile(self.vazir_metrics, char, **tile)
+        elif width != alpha.width:
             alpha = alpha.resize((width, 12), Image.Resampling.BOX)
-        if left_join:
-            alpha.putpixel((0, 7), 255)
-        if right_join:
-            alpha.putpixel((width - 1, 7), 255)
-
         core_threshold, edge_threshold = (112, 78) if is_persian else (104, 80)
         left_plane, right_plane = bytearray(), bytearray()
         previous = 0
@@ -209,7 +214,7 @@ class PixelFont:
                 elif pixel >= edge_threshold:
                     fringe |= 0x800 >> (x + before)
             # 3 is the bright core. Use a softer edge and a one-row shadow.
-            plane0 = fill | (previous & ~fringe)
+            plane0 = fill if is_persian else fill | (previous & ~fringe)
             plane1 = fill | fringe
             previous = fill
             left_plane.extend((plane0 >> 4, plane1 >> 4))

@@ -4,8 +4,8 @@ import unicodedata
 from PIL import Image
 
 from tools.text.keyboard import ALPHABET, DIGITS, EMPTY_KEY, FIRST_CODE, GRID_ROWS, menu_tiles
-
 from tools.text.persian import UnsupportedText, encode_dialogue, encode_menu, shape
+from tools.text.pixel_grid import components, mark_for, place_mark
 
 
 class FixedWidthFont:
@@ -79,6 +79,20 @@ class PersianTextTests(unittest.TestCase):
         self.assertEqual(len(pixels), 64)
         self.assertEqual([pixels[i] for i in (0, 1, 16, 17)], [128] * 4)
         self.assertEqual([pixels[i] for i in (32, 33, 48, 49)], [1] * 4)
+
+    def test_persian_yeh_dots_depend_on_joining_form(self):
+        self.assertIsNone(mark_for(shape("ی")))
+        self.assertIsNone(mark_for(shape("بی")[-1]))
+        self.assertEqual(mark_for(shape("یی")[0]), (2, False))
+
+    def test_two_and_three_dots_remain_separate_from_strokes(self):
+        for letter, height, baseline in (("ت", 8, 5), ("ث", 12, 8), ("پ", 12, 8)):
+            with self.subTest(letter=letter):
+                ink = Image.new("L", (7, height))
+                ink.paste(255, (1, baseline - 1, 6, baseline))
+                count, above = mark_for(letter)
+                self.assertTrue(place_mark(ink, count, above, 3, 1 if above else 10, baseline))
+                self.assertEqual(len(components(ink)), count + 1)
 
     def test_rejects_unsupported_controls_and_overflow(self):
         with self.assertRaises(UnsupportedText):
