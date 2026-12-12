@@ -29,8 +29,12 @@ assert read4($C25B06) == $31A7EB98
 assert read4($C25DC4) == $35A520C2
 assert read4($C25DFC) == $7885FFA9
 assert read4($C25E1E) == $38EB00A9
+assert read4($C25E3B) == $688504A9
 assert read4($C25E89) == $76B760A4
+assert read4($C25F0C) == $688504A9
 assert read4($C25F5A) == $76B760A4
+assert read4($FDC281) == $8610DCA2
+assert read4($FDC2AB) == $861394A2
 
 org $C25B06
     jml FaControl
@@ -46,11 +50,25 @@ org $C25DFC
 org $C25E1E
     jml FaAdvance
 
+org $C25E3B
+    jml FaStart2bpp
+
 org $C25E89
     jml FaRow2bpp
 
+org $C25F0C
+    jml FaStart4bpp
+
 org $C25F5A
     jml FaRow4bpp
+
+org $FDC281
+    jsl FaTextMaskA
+    nop
+
+org $FDC2AB
+    jsl FaTextMaskB
+    nop
 
 macro hook_name(address)
     assert read4(<address>) == $4CEB00A9
@@ -185,6 +203,14 @@ FaGlyph:
 FaFontBank:
     jsr IsFaGlyph
     bcc .original
+    ; Stock glyphs begin four scanlines into the first tile. Our bitmap
+    ; starts at the top and uses all eight scanlines of both tiles.
+    rep #$20
+    lda $73
+    sec
+    sbc #$0008
+    sta $73
+    sep #$20
     lda.b #(!glyph_data>>16)
     bra .set
 .original:
@@ -224,6 +250,74 @@ FaAdvance:
     xba
     sec
     jml $C25E22
+
+FaStart2bpp:
+    jsr FaFirstTileRows
+    jml $C25E3F
+
+FaStart4bpp:
+    jsr FaFirstTileRows
+    jml $C25F10
+
+FaFirstTileRows:
+    jsr IsFaGlyph
+    lda #$04
+    bcc .set
+    lda #$08
+.set:
+    sta $68
+    rts
+
+; Field HDMA uses two alternating tables. Once a textbox is fully open,
+; start showing the text layer four lines earlier and keep its bottom edge.
+FaTextMaskA:
+    php
+    pha
+    ldx #$10E2
+    jsr FaExtendTextMask
+    pla
+    plp
+    ldx #$10DC
+    stx $42
+    rtl
+
+FaTextMaskB:
+    php
+    pha
+    ldx #$139A
+    jsr FaExtendTextMask
+    pla
+    plp
+    ldx #$1394
+    stx $42
+    rtl
+
+FaExtendTextMask:
+    lda.l $000127
+    cmp #$28
+    bne .done
+    lda.l $000126
+    cmp #$01
+    beq .check
+    cmp #$02
+    bne .done
+    ; A bottom-positioned box has one extra HDMA entry before the border.
+    inx
+    inx
+    inx
+.check:
+    lda.l $7F0000,x
+    cmp #$0A
+    bne .done
+    lda.l $7F0003,x
+    cmp #$3C
+    bne .done
+    lda #$06
+    sta.l $7F0000,x
+    lda #$40
+    sta.l $7F0003,x
+.done:
+    rts
 
 ; A 16-pixel glyph shifted within a tile can reach three destination bytes.
 ; Blend them for all custom glyphs and retain the stock path for native ones.
