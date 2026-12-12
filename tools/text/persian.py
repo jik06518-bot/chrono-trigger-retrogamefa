@@ -134,11 +134,10 @@ def strengthen_strokes(alpha):
 
 
 class PixelFont:
-    """RetroFA Dialogue, a 12-row variable-width font with two widths."""
+    """RetroFA Dialogue, an Unixel-derived 12-row font with two widths."""
 
     def __init__(self, path, punctuation_path, unixel_path, yekan_path, samim_path):
         basic = ImageFont.Layout.BASIC
-        self.vazir = ImageFont.truetype(str(path), 51, layout_engine=basic)
         self.vazir_metrics = ImageFont.truetype(str(path), 46, layout_engine=basic)
         self.arad = ImageFont.truetype(str(punctuation_path), 42, layout_engine=basic)
         self.unixel = ImageFont.truetype(str(unixel_path), 50, layout_engine=basic)
@@ -156,7 +155,7 @@ class PixelFont:
         if ud.category(char).startswith("L") and not (is_persian or char.isascii()):
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
         if is_persian:
-            face, grid = self.vazir, (49, 24)
+            face, grid = self.unixel, (44, 16)
         elif char.isdigit() or char in "٬٫":
             face, grid = self.arad, (38, 17)
         elif char in "،؛؟«»":
@@ -167,7 +166,7 @@ class PixelFont:
             face, grid = self.yekan, (40, 18)
         alpha = glyph_coverage(
             face, char, height=12, baseline=8, max_width=12, vertical_grid=grid,
-            body_grid=(22, 5) if is_persian else None,
+            body_grid=(24, 6) if is_persian else None,
         )
         ink_box = alpha.point(lambda pixel: 255 if pixel >= 112 else 0).getbbox()
         if not ink_box:
@@ -197,6 +196,7 @@ class PixelFont:
         if right_join:
             alpha.putpixel((width - 1, 7), 255)
 
+        core_threshold, edge_threshold = (120, 58) if is_persian else (104, 76)
         left_plane, right_plane = bytearray(), bytearray()
         previous = 0
         for y in range(12):
@@ -204,9 +204,9 @@ class PixelFont:
             fringe = 0
             for x in range(width):
                 pixel = alpha.getpixel((x, y))
-                if pixel >= 104:
+                if pixel >= core_threshold:
                     fill |= 0x800 >> (x + before)
-                elif pixel >= 76:
+                elif pixel >= edge_threshold:
                     fringe |= 0x800 >> (x + before)
             # 3 is the bright core. Use a softer edge and a one-row shadow.
             plane0 = fill | (previous & ~fringe)
