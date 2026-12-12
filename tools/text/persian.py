@@ -194,6 +194,11 @@ class PixelFont:
             source = source.resize((width, DIALOGUE_HEIGHT), Image.Resampling.BOX)
         ink = Image.new("L", (advance, DIALOGUE_HEIGHT))
         ink.paste(source, (before, 0))
+        if char in "ﺳﺴﺷﺸ":
+            # Keep three distinct teeth on the common stroke, even when narrow.
+            ink.paste(0, (0, 6, advance, 9))
+            for x in (2, advance // 2, advance - 2):
+                ink.paste(255, (x, 6, x + 1, 10))
         # Shaped forms meet on the row immediately above the baseline.
         join_row = DIALOGUE_BASELINE - 1
         if left_join:
@@ -298,7 +303,7 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
     return data
 
 
-def encode_menu(lines, font, right_edge):
+def encode_menu(lines, font, right_edge, *, left_edge=LEFT_EDGE, clear_prompt=False):
     # The asynchronous menu uploads tiles in ascending X order.
     result = bytearray()
     for line in lines:
@@ -306,12 +311,12 @@ def encode_menu(lines, font, right_edge):
             result.append(BREAKS["linebreak+0"])
         visual = get_display(shape(line), base_dir="R")
         left = right_edge - sum(font.bitmap(char)[0] for char in visual)
-        compact = left < LEFT_EDGE
+        compact = left < left_edge
         if compact:
             left = right_edge - sum(font.bitmap(char, compact=True)[0] for char in visual)
-            if left < LEFT_EDGE:
+            if left < left_edge:
                 raise UnsupportedText("line exceeds the menu prompt")
-        result.extend((2, left))
+        result.extend((2, 0xFE, left) if clear_prompt else (2, left))
         prefix = (2, 0xFF) if compact else (1,)
         for char in visual:
             result.extend((*prefix, font.index(char)))

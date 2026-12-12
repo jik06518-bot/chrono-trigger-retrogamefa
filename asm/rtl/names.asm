@@ -7,13 +7,16 @@
 !name_table = $415600
 !space_glyph = $4157F0
 !first_tile = $01B0
-!grid_tile = $0260
+!grid_tile = $0300
 !grid_rom = $C000
 !grid_size = $1800
 !name_buf = $0240
 !digit0 = $95
 !name_editor = $0F00
 !name_preview = $9890
+!ui_tiles = $5C0000
+!ui_bytes = $1B80
+!ui_overrides = $5D0000
 
 pushpc
 assert read4($C29837) == $10A220E2
@@ -51,6 +54,11 @@ assert read4($C2E5A5) == $CE9AA27B
 org $C2E5A5
     jml FaBattleTileQueue
 
+assert read4($C2EF7E) == $00B920E2
+org $C2EF7E
+    jml FaSmallText
+    nop
+
 pullpc
 
 ; Menu graphics initialize under forced blank. Upload 48 tiles into the
@@ -73,8 +81,66 @@ FaLoadKeyboard:
     sep #$20
     lda #$01
     sta.l $00420B
+    lda $67
+    cmp #$0D
+    bcs .ready
+    rep #$20
+    lda.w #(!ui_tiles&$FFFF)
+    sta.l $004302
+    lda.w #!ui_bytes
+    sta.l $004305
+    lda.w #$3000
+    sta.l $002116
+    sep #$20
+    lda.b #(!ui_tiles>>16)
+    sta.l $004304
+    lda #$01
+    sta.l $00420B
+.ready:
     ldx #$0010
     jml $C2983C
+
+; Lookup overrides by the native menu string pointer. Keep the original
+; interpreter and its number, cursor, icon and layout control bytes.
+FaSmallText:
+    sep #$20
+    lda $67
+    cmp #$0D
+    bcs .native
+    phb
+    pla
+    cmp #$FF
+    beq .lookup
+    cmp #$CC
+    bne .native
+    cpy #$0B5E
+    bcc .native
+    cpy #$15C4
+    bcs .native
+.lookup:
+    phx
+    tyx
+    lda.l !ui_overrides,x
+    plx
+    beq .native
+    cmp #$FF
+    beq .glyph
+    dec
+    sta.l $7E0000,x
+    lda $7E
+    and #$FC
+    ora #$03
+    sta.l $7E0001,x
+    inx
+    inx
+    iny
+    dec $87
+    bne FaSmallText
+    jml $C2EF96
+.native:
+    lda.w $0000,y
+.glyph:
+    jml $C2EF83
 
 FaKeyboardGrid:
     stz $7E
@@ -166,10 +232,33 @@ FaBattleTileQueue:
     rep #$30
     lda #$0008
     jsr FaQueueTiles
+    ldx #$30DA
+    ldy #$0006
+    lda #$01B0
+    jsr .option
+    ldx #$315A
+    ldy #$0005
+    lda #$01BC
+    jsr .option
     sep #$20
     tdc
     ldx #$CE9A
     jml $C2E5A9
+.option:
+    sty $00
+.tile:
+    sta.w $0000,x
+    pha
+    clc
+    adc $00
+    sta.w $0040,x
+    pla
+    inc
+    inx
+    inx
+    dey
+    bne .tile
+    rts
 
 ; Append the menu's native eight-byte VRAM DMA record.
 FaQueueTiles:
@@ -194,14 +283,14 @@ FaQueueTiles:
     rts
 
 FaTileRecords:
-    ; Only the naming screen uses this otherwise unreferenced tile range.
+    ; Portraits occupy $201-$2FC. Window graphics start at $3DC.
     dw !grid_tile*16, !grid_rom
     db $41
     dw !grid_size
     db $00
-    dw !keyboard_vram, $5800
+    dw !keyboard_vram, $6800
     db $41
-    dw $0160
+    dw $02C0
     db $00
     dw $1800, $5A00
     db $41

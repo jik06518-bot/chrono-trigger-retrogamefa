@@ -3,7 +3,7 @@
 from itertools import product
 
 from bidi.algorithm import get_display
-from PIL import Image, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from tools.text.pixel_grid import joining_edges, persian_tile
 from tools.text.persian import FORMS, NAME_WIDTH, STYLES, glyph_ink, shape, strengthen_strokes
@@ -73,8 +73,17 @@ def label_assets(path, labels, persian_face):
                     for label, count in labels)
 
 
-def battle_choice_assets(path, persian_face):
-    return label_assets(path, (("فعال", 6), ("انتظار", 5)), persian_face)
+def battle_choice_assets(path):
+    face = ImageFont.truetype(str(path), 13, layout_engine=ImageFont.Layout.RAQM)
+    layout = dict(anchor="ls", direction="rtl", language="fa")
+    assets = bytearray()
+    for text, count in (("فعال", 6), ("انتظار", 5)):
+        left, _, right, _ = face.getbbox(text, **layout)
+        ink = Image.new("L", (count * 8, 16))
+        ImageDraw.Draw(ink).text(((ink.width - right + left) // 2 - left, 11),
+                                 text, font=face, fill=255, **layout)
+        assets.extend(menu_tiles(ink.point(lambda pixel: 255 if pixel >= 99 else 0), count))
+    return assets
 
 
 def battle_title_assets(path, persian_face):

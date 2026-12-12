@@ -84,14 +84,9 @@ endmacro
 %hook_name($C25B95)
 %hook_name($C25BEF)
 
-assert read4($C2E5E4) == $8E5248A2
-org $C2E5E4
-    jsl FaClearMenu
-    nop
-    nop
-
 org $410000
 ; $02 xx sets the pen, $02 $01 restores the name pen, $02 $FF xx draws a narrow glyph.
+; $02 $FE xx sets the pen after clearing the startup prompt's reused tiles.
 ; $01 xx follows the game's existing wide-character dispatch.
 FaControl:
     cpy #$0002
@@ -104,6 +99,10 @@ FaControl:
     lda [!text]
     cmp #$FF
     beq .compact
+    cmp #$FE
+    beq .new_prompt_line
+    cmp #$FD
+    beq .next
     cmp #$01
     bne .set_pen
     lda !name_end
@@ -125,6 +124,21 @@ FaControl:
     xba
     lda [!text]
     jml $C25B0A
+.new_prompt_line:
+    phx
+    rep #$20
+    lda #$0000
+    ldx #$03FE
+.clear:
+    sta.l $7E5E00,x
+    dex
+    dex
+    bpl .clear
+    inc !text
+    sep #$20
+    plx
+    lda [!text]
+    bra .set_pen
 
 ; Carry is set only for our wide glyphs. Accumulator is 8 bit.
 IsFaGlyph:
@@ -416,7 +430,11 @@ FaName:
     ldy #$0001
     lda [!text],y
     cmp #$01
-    bne .original
+    beq .lookup_default
+    cmp #$FD
+    beq .lookup_default
+    jmp .original
+.lookup_default:
     stz !name_end
     ldx #$0000
 .find:
@@ -460,6 +478,10 @@ FaName:
     sta !subleft
     jmp FaMakeName
 .latin:
+    ldy #$0001
+    lda [!text],y
+    cmp #$FD
+    beq .original
     ldy #$0000
 .measure:
     rep #$20
@@ -483,21 +505,5 @@ FaName:
     lda #$00
     xba
     jml $C25BF5
-
-; The mode-description thread otherwise keeps old font bitmap pixels
-; when changing between ACTIVE and WAIT. Preserve its destination setup.
-FaClearMenu:
-    rep #$20
-    lda #$0000
-    ldx #$03FE
-.clear:
-    sta.l $7E5E00,x
-    dex
-    dex
-    bpl .clear
-    sep #$20
-    ldx #$5248
-    stx.w $0DC5
-    rtl
 
 assert pc() <= $412000

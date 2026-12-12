@@ -24,6 +24,9 @@ from tools.text.keyboard import (
     keyboard_guide_assets,
 )
 from tools.text.window import install_window
+from tools.text.scene_labels import install_scene_labels
+from tools.text.small_menus import menu_assets
+from tools.text.settings import install_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 EVENT_TABLE = 0x3CF9F0
@@ -74,7 +77,7 @@ class Expansion:
             self.cursor = (self.cursor + 0xFFFF) & ~0xFFFF
         address = self.cursor
         self.cursor += size
-        if self.cursor > 0x5E0000:
+        if self.cursor > 0x5C0000:
             raise ValueError("prototype expansion is full")
         return address
 
@@ -171,7 +174,7 @@ def insert_menu_prompts(expanded, font):
         ("دشمن حمله می‌کند،", "حتی اگر آماده نباشی!"),
         ("با حوصله آیتم بردار.", "با برنامه بجنگ."),
     ]
-    strings = [encode_menu(lines, font, right_edge=181) for lines in prompts]
+    strings = [encode_menu(lines, font, right_edge=181, clear_prompt=True) for lines in prompts]
     table_size = 2 * len(strings)
     table = 0x5F0000
     start = table + table_size
@@ -270,6 +273,8 @@ def main():
         raise ValueError("prototype coverage counts do not reconcile")
 
     insert_menu_prompts(expanded, font)
+    map_labels = install_scene_labels(rom, font)
+    install_settings(rom, font)
     insert_default_names(rom)
     window_tiles, window_palette = install_window(rom)
     keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
@@ -288,8 +293,13 @@ def main():
     rom[0x415600:0x415600 + len(name_forms)] = name_forms
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
-    choices = battle_choice_assets(args.samim, font.vazir_metrics)
-    rom[0x415800:0x415800 + len(choices)] = choices
+    choices = battle_choice_assets(args.dialogue_font)
+    ui_tiles, ui_overrides, item_names = menu_assets(
+        rom, font, ROOT / "localization/ui/item-names.tsv", args.samim
+    )
+    rom[0x5C0000:0x5C0000 + len(ui_tiles)] = ui_tiles
+    rom[0x5D0000:0x5E0000] = ui_overrides
+    rom[0x416800:0x416800 + len(choices)] = choices
     guide = keyboard_guide_assets(args.samim, font.vazir_metrics)
     rom[0x415A00:0x415A00 + len(guide)] = guide
     title = battle_title_assets(args.unixel, font.vazir_metrics)
@@ -297,12 +307,6 @@ def main():
     if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):
         raise ValueError("unexpected title graphics DMA record")
     rom[0x02FC63:0x02FC66] = word(0x416000, 3)
-    expected_menu = bytes.fromhex("0A0002DA02A0A2B3A8B5A40101FFB6A0A8B300")
-    if rom[0x3FC8FF:0x3FC8FF + len(expected_menu)] != expected_menu:
-        raise ValueError("unexpected battle mode tilemap commands")
-    rom[0x3FC900] = 1  # High tile bit for 4bpp Persian menu tiles.
-    rom[0x3FC904:0x3FC90A] = bytes(range(0xB0, 0xB6))
-    rom[0x3FC90C:0x3FC911] = bytes(range(0xB6, 0xBB))
     fix_header(rom)
     args.output.mkdir(parents=True, exist_ok=True)
     output_rom = args.output / "chrono-trigger-fa-test.sfc"
@@ -348,6 +352,8 @@ def main():
     report = {
         "selected": selected, "source_validated": len(validated),
         "inserted": len(inserted), "skipped": dict(skipped),
+        "map_labels": map_labels,
+        "menu_item_names": item_names,
         "inserted_ids": inserted, "glyphs": len(font.glyphs),
         "entries_with_compact_lines": len(compact_entries),
         "compact_entry_ids": compact_entries,
