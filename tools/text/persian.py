@@ -23,6 +23,8 @@ NAMES = dict(zip(
      "crononick", "pc1", "pc2", "pc3", "nadia", "epoch"),
     (*range(0x13, 0x1F), 0x20), strict=True,
 ))
+VARIABLES = {"value 8": 0x0D, "value 16": 0x0E, "item": 0x1F}
+RESERVED = {0x0D: 3 * 16, 0x0E: 5 * 16, 0x1F: 100}
 QUOTES = {'"1': '«', '"2': '»'}
 FORMS = {}
 STYLES = ("isolated", "final", "initial", "medial")
@@ -179,7 +181,13 @@ class PixelFont:
         is_persian = category.startswith("L") and "ARABIC" in ud.name(char, "")
         if category.startswith("L") and not (is_persian or char.isascii()):
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        source = screen_glyph(self.screen, char)
+        if char == "♪":
+            source = Image.new("L", (7, DIALOGUE_HEIGHT))
+            draw = ImageDraw.Draw(source)
+            draw.ellipse((0, 9, 4, 12), fill=255)
+            draw.line(((4, 10), (4, 3), (6, 5), (6, 6)), fill=255)
+        else:
+            source = screen_glyph(self.screen, char)
         left_join, right_join = joining_edges(char)
         before, after = int(not left_join), int(not right_join)
         advance = max(2, min(16, source.width + before + after))
@@ -249,6 +257,10 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
             line.append(piece)
         elif piece in QUOTES:
             line.append(QUOTES[piece])
+        elif piece == "note":
+            line.append("♪")
+        elif piece in VARIABLES:
+            line.append(chr(0xE000 + VARIABLES[piece]))
         elif piece in NAMES:
             line.append(chr(0xE000 + NAMES[piece]))
         elif piece in BREAKS or re.fullmatch(r"delay (?:0|[1-9][0-9]{0,2})", piece):
@@ -264,7 +276,9 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
     for line, tag in commands:
         visual = get_display(shape(line), base_dir="R")
         for char in reversed(visual):
-            if 0xE000 + 0x13 <= ord(char) <= 0xE000 + 0x20:
+            if ord(char) - 0xE000 in RESERVED:
+                row.append((ord(char) - 0xE000,))
+            elif 0xE000 + 0x13 <= ord(char) <= 0xE000 + 0x20:
                 row.append((ord(char) - 0xE000, 2, 1))
             else:
                 row.append(char)
@@ -283,7 +297,7 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
         def width(compact):
             return sum(
                 font.bitmap(op, compact=compact)[0] if isinstance(op, str)
-                else NAME_WIDTH if len(op) == 3 else 0
+                else NAME_WIDTH if len(op) == 3 else RESERVED[op[0]] if len(op) == 1 else 0
                 for op in row
             )
 

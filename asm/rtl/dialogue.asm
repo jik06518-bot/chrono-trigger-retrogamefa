@@ -405,6 +405,7 @@ FaBlendRow:
     jml $C25F06
 
 incsrc "names.asm"
+incsrc "variables.asm"
 
 ; Called at the start of the existing name substring. An explicit following
 ; pen command distinguishes an RTL name slot from an untouched fallback.

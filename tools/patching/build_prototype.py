@@ -17,8 +17,9 @@ from byteops import to_file_ptr
 
 from tools.verify_rom import read_rom, verify
 from tools.patching.bps import encode
-from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu, tags
+from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu
 
+from tools.text.events import controls_match, event_text, install_variables
 from tools.text.keyboard import (
     ALPHABET, FIRST_CODE, battle_choice_assets, battle_title_assets, keyboard_assets,
     keyboard_guide_assets,
@@ -65,6 +66,11 @@ def raw_string(rom, table, index):
         if char == 0:
             return body
         if char == 3:
+            # $03 $00 closes timed field text (C0:2096). Its zero
+            # operand is also the worksheet's last byte.
+            if rom[pos] == 0:
+                body.append(0)
+                return body
             body.extend(rom[pos:pos + 1])
             pos += 1
         elif char in (1, 2):
@@ -139,13 +145,11 @@ def insert_event(base, expanded, address, rows, font, skipped, validated, compac
             full_source = CTString(strings[new_index]).to_ascii().removesuffix("{null}")
             if full_source != source:
                 raise UnsupportedText("worksheet source ends before original terminator")
-            if index in special:
-                raise UnsupportedText("positioned dialogue or choice box")
             if not row["fa"].strip():
                 raise UnsupportedText("empty translation")
-            if tags(row["fa"]) != tags(source):
+            if not controls_match(source, row["fa"]):
                 raise UnsupportedText("control sequence differs from source")
-            encoded = encode_dialogue(row["fa"], font)
+            encoded = encode_dialogue(event_text(row["fa"], font, index in special), font)
             strings[new_index] = encoded
             if b"\x02\xff" in encoded:
                 compact_entries.append(row["id"])
@@ -285,6 +289,7 @@ def main():
         rom, font, item_names, ui_path / "item-descriptions.tsv"
     )
     insert_default_names(rom)
+    install_variables(rom, font, item_names)
     window_tiles, window_palette = install_window(rom)
     keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
     pixels, widths, right = font.tables()

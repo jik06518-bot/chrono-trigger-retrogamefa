@@ -130,9 +130,30 @@ class PersianTextTests(unittest.TestCase):
 
     def test_rejects_unsupported_controls_and_overflow(self):
         with self.assertRaises(UnsupportedText):
-            encode_dialogue("یک {item}", FixedWidthFont())
+            encode_dialogue("یک {unknown}", FixedWidthFont())
         with self.assertRaises(UnsupportedText):
             encode_dialogue("ب" * 50, FixedWidthFont())
+
+
+
+class EventTests(unittest.TestCase):
+    def test_control_reflow(self):
+        from tools.text.events import controls_match
+        self.assertTrue(controls_match('{crono}{line break}', '{line break}{crono}'))
+        self.assertFalse(controls_match('{crono}{page break}', '{page break}{crono}'))
+        self.assertFalse(controls_match('{delay 0}', '{delay 1}'))
+
+    def test_choices_are_never_rewrapped(self):
+        from tools.text.events import event_text
+        page = ('ب' * 24 + ' ' + 'ب' * 20) + '{line break}آره{line break}نه'
+        with self.assertRaises(UnsupportedText):
+            event_text(page, FixedWidthFont(), True)
+        self.assertEqual(event_text(page, FixedWidthFont(), False).count('{line break}'), 2)
+
+    def test_runtime_arguments_stay_native(self):
+        font = FixedWidthFont()
+        self.assertEqual(encode_dialogue('{item}{line break}{value 8}{line break}{value 16}', font),
+                         bytes([2, 231, 31, 6, 2, 231, 13, 6, 2, 231, 14, 0]))
 
 
 if __name__ == "__main__":
