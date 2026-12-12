@@ -20,3 +20,17 @@ extract: verify-rom
 	case "$$rom" in /*) ;; *) rom="$$PWD/$$rom";; esac; \
 	case "$$output" in /*) ;; *) output="$$PWD/$$output";; esac; \
 	cd "$(JOT)/sourcefiles" && PYTHONPATH=. $(PYTHON) "$(CURDIR)/tools/extraction/export_dialogue.py" "$$rom" "$$output"
+
+TRANSLATION ?=
+ASAR ?= asar
+FA_FONT ?= /usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf
+PROTOTYPE_DIR ?= $(CURDIR)/build/prototype
+
+.PHONY: prototype
+prototype:
+	@test -n "$(ROM)" && test -n "$(TRANSLATION)" || { echo "Set absolute ROM and TRANSLATION paths"; exit 1; }
+	@test "$$(git -C "$(JOT)" rev-parse HEAD)" = "$(JOT_REF)"
+	@assembler="$$(command -v "$(ASAR)")" && \
+	cd "$(JOT)/sourcefiles" && PYTHONPATH="$(CURDIR):$$PWD:$$PYTHONPATH" \
+		$(PYTHON) -m tools.patching.build_prototype --rom "$(ROM)" \
+		--translation "$(TRANSLATION)" --asar "$$assembler" --font "$(FA_FONT)" --output "$(PROTOTYPE_DIR)"
