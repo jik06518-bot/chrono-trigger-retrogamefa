@@ -303,7 +303,7 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
     return data
 
 
-def encode_menu(lines, font, right_edge, *, left_edge=LEFT_EDGE, clear_prompt=False):
+def encode_menu(lines, font, right_edge, *, left_edge=LEFT_EDGE, clear_tiles=False):
     # The asynchronous menu uploads tiles in ascending X order.
     result = bytearray()
     for line in lines:
@@ -316,9 +316,19 @@ def encode_menu(lines, font, right_edge, *, left_edge=LEFT_EDGE, clear_prompt=Fa
             left = right_edge - sum(font.bitmap(char, compact=True)[0] for char in visual)
             if left < left_edge:
                 raise UnsupportedText("line exceeds the menu prompt")
-        result.extend((2, 0xFE, left) if clear_prompt else (2, left))
+        result.extend((2, 0xFE, left) if clear_tiles else (2, left))
         prefix = (2, 0xFF) if compact else (1,)
         for char in visual:
             result.extend((*prefix, font.index(char)))
     result.append(0)
     return result
+
+
+def encode_menu_at_origin(text, font):
+    if not text:
+        return b'\0'
+    visual = get_display(shape(text), base_dir='R')
+    width = sum(font.bitmap(char)[0] for char in visual)
+    # Native menu text uploads start at tile 1 (pen 8).
+    return encode_menu((text,), font, right_edge=min(216, width + 8),
+                       left_edge=8, clear_tiles=True)

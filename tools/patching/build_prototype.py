@@ -23,14 +23,21 @@ from tools.text.keyboard import (
     ALPHABET, FIRST_CODE, battle_choice_assets, battle_title_assets, keyboard_assets,
     keyboard_guide_assets,
 )
+from tools.text.element_badges import install_element_badges, menu_shortcut_icons
+from tools.text.item_descriptions import install_item_descriptions
 from tools.text.window import install_window
 from tools.text.scene_labels import install_scene_labels
-from tools.text.small_menus import menu_assets
+from tools.text.small_menus import BADGES_OFFSET, SHORTCUT_OFFSET, menu_assets, menu_tile_layout
 from tools.text.settings import install_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 EVENT_TABLE = 0x3CF9F0
 EVENT_ID = re.compile(r"EV-([0-9A-F]{6})-([0-9A-F]{2})")
+DEFAULT_NAMES = (
+    ("Crono", "کرونو"), ("Marle", "نادیا"), ("Lucca", "لوسیا"),
+    ("Robo", "روبو"), ("Frog", "گلن"), ("Ayla", "آیلا"),
+    ("Magus", "مجوس"), ("Epoch", "اپوک"), ("Nadia", "نادیا"),
+)
 
 
 def word(value, size=2):
@@ -174,7 +181,7 @@ def insert_menu_prompts(expanded, font):
         ("دشمن حمله می‌کند،", "حتی اگر آماده نباشی!"),
         ("با حوصله آیتم بردار.", "با برنامه بجنگ."),
     ]
-    strings = [encode_menu(lines, font, right_edge=181, clear_prompt=True) for lines in prompts]
+    strings = [encode_menu(lines, font, right_edge=181, clear_tiles=True) for lines in prompts]
     table_size = 2 * len(strings)
     table = 0x5F0000
     start = table + table_size
@@ -192,14 +199,9 @@ def insert_menu_prompts(expanded, font):
 
 
 def insert_default_names(rom):
-    names = (
-        ("Crono", "کرونو"), ("Marle", "نادیا"), ("Lucca", "لوسیا"),
-        ("Robo", "روبو"), ("Frog", "گلن"), ("Ayla", "آیلا"),
-        ("Magus", "مجوس"), ("Epoch", "اپوک"), ("Nadia", "نادیا"),
-    )
     table = bytearray()
     position = 0x3B00
-    for index, (original, localized) in enumerate(names):
+    for index, (original, localized) in enumerate(DEFAULT_NAMES):
         if not 1 <= len(localized) <= 5:
             raise ValueError(f"default name cannot fit the naming screen: {localized}")
         payload = bytes(FIRST_CODE + ALPHABET.index(char) for char in localized).ljust(6, b"\0")
@@ -275,6 +277,13 @@ def main():
     insert_menu_prompts(expanded, font)
     map_labels = install_scene_labels(rom, font)
     install_settings(rom, font)
+    ui_path = ROOT / "localization/ui"
+    item_names = {int(key, 16): value for key, value in
+                  (line.split("\t", 1) for line in
+                   (ui_path / "item-names.tsv").read_text(encoding="utf-8").splitlines())}
+    item_descriptions = install_item_descriptions(
+        rom, font, item_names, ui_path / "item-descriptions.tsv"
+    )
     insert_default_names(rom)
     window_tiles, window_palette = install_window(rom)
     keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
@@ -294,10 +303,16 @@ def main():
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
     choices = battle_choice_assets(args.dialogue_font)
-    ui_tiles, ui_overrides, item_names = menu_assets(
-        rom, font, ROOT / "localization/ui/item-names.tsv", args.samim
-    )
+    ui_tiles, ui_overrides, ui_names = menu_assets(rom, font, item_names, DEFAULT_NAMES)
     rom[0x5C0000:0x5C0000 + len(ui_tiles)] = ui_tiles
+    rom[0x5C2000:0x5C2000 + len(ui_names)] = ui_names
+    transfers, tile_slots = menu_tile_layout()
+    rom[0x5C2100:0x5C2100 + len(transfers)] = transfers
+    rom[0x5C2200:0x5C2200 + len(tile_slots)] = tile_slots
+    badges = install_element_badges(rom, args.dialogue_font)
+    rom[0x5C0000 + BADGES_OFFSET:0x5C0000 + BADGES_OFFSET + len(badges)] = badges
+    shortcuts = menu_shortcut_icons()
+    rom[0x5C0000 + SHORTCUT_OFFSET:0x5C0000 + SHORTCUT_OFFSET + len(shortcuts)] = shortcuts
     rom[0x5D0000:0x5E0000] = ui_overrides
     rom[0x416800:0x416800 + len(choices)] = choices
     guide = keyboard_guide_assets(args.samim, font.vazir_metrics)
@@ -324,6 +339,8 @@ def main():
         "retrofa-name-preview.4bpp": preview_tiles,
         "retrofa-mode-labels.4bpp": choices,
         "retrofa-mode-title.4bpp": title,
+        "retrofa-element-badges.4bpp": badges,
+        "retrofa-menu-shortcuts.4bpp": shortcuts,
         "retrofa-keyboard-guide.4bpp": guide,
         "retrofa-window.4bpp": window_tiles,
         "retrofa-window-palette.bin": window_palette,
@@ -353,7 +370,8 @@ def main():
         "selected": selected, "source_validated": len(validated),
         "inserted": len(inserted), "skipped": dict(skipped),
         "map_labels": map_labels,
-        "menu_item_names": item_names,
+        "menu_item_names": len(item_names),
+        "menu_item_descriptions": item_descriptions,
         "inserted_ids": inserted, "glyphs": len(font.glyphs),
         "entries_with_compact_lines": len(compact_entries),
         "compact_entry_ids": compact_entries,

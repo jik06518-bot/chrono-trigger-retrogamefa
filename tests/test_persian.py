@@ -5,8 +5,11 @@ from unittest.mock import patch
 from PIL import Image
 
 from tools.text.keyboard import ALPHABET, DIGITS, EMPTY_KEY, FIRST_CODE, GRID_ROWS, menu_tiles
-from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu, shape
+from tools.text.persian import (
+    PixelFont, UnsupportedText, encode_dialogue, encode_menu, encode_menu_at_origin, shape,
+)
 from tools.text.pixel_grid import components, mark_for, place_mark
+from tools.text.small_menus import menu_tile_layout
 
 
 class FixedWidthFont:
@@ -64,6 +67,21 @@ class PersianTextTests(unittest.TestCase):
             encode_menu(["AB", "C"], font, right_edge=181),
             bytes([2, 169, 1, 1, 1, 2, 5, 2, 175, 1, 3, 0]),
         )
+
+    def test_description_starts_at_the_native_tile_offset_and_clears_old_text(self):
+        font = FixedWidthFont()
+        self.assertEqual(encode_menu_at_origin("AB", font), bytes([2, 0xFE, 8, 1, 1, 1, 2, 0]))
+        self.assertEqual(encode_menu_at_origin("", font), bytes([0]))
+
+    def test_ui_tile_ranges_keep_native_portraits_and_windows_outside_the_atlas(self):
+        transfers, slots = menu_tile_layout()
+        self.assertEqual(transfers[-6:], bytes(6))
+        tiles = [int.from_bytes(slots[i:i + 2], "little") for i in range(2, len(slots), 2)]
+        native_tiles = {*range(0x1B0, 0x2FD), *range(0x3A0, 0x3B0),
+                        *range(0x3DC, 0x3F0), 0x3FF}
+        self.assertEqual(len(tiles), len(set(tiles)))
+        self.assertLessEqual(len(tiles), 254)
+        self.assertTrue(native_tiles.isdisjoint(tiles))
 
     def test_keyboard_covers_persian_letters_and_digits(self):
         self.assertEqual(len(ALPHABET), len(set(ALPHABET)))

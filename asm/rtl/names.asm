@@ -15,7 +15,9 @@
 !name_editor = $0F00
 !name_preview = $9890
 !ui_tiles = $5C0000
-!ui_bytes = $1B80
+!ui_names = $2000
+!ui_transfers = $5C2100
+!ui_slots = $5C2200
 !ui_overrides = $5D0000
 
 pushpc
@@ -59,6 +61,12 @@ org $C2EF7E
     jml FaSmallText
     nop
 
+assert read4($C2A405) == $E6ECAC20
+assert read1($C2A409) == $02
+org $C2A405
+    jml FaHighlightEquipment
+    nop
+
 pullpc
 
 ; Menu graphics initialize under forced blank. Upload 48 tiles into the
@@ -84,18 +92,29 @@ FaLoadKeyboard:
     lda $67
     cmp #$0D
     bcs .ready
-    rep #$20
-    lda.w #(!ui_tiles&$FFFF)
-    sta.l $004302
-    lda.w #!ui_bytes
-    sta.l $004305
-    lda.w #$3000
-    sta.l $002116
-    sep #$20
     lda.b #(!ui_tiles>>16)
     sta.l $004304
+    rep #$20
+    ldx #$0000
+.range:
+    lda.l !ui_transfers+2,x
+    beq .complete
+    sta.l $004305
+    lda.l !ui_transfers,x
+    sta.l $004302
+    lda.l !ui_transfers+4,x
+    sta.l $002116
+    sep #$20
     lda #$01
     sta.l $00420B
+    rep #$20
+    txa
+    clc
+    adc #$0006
+    tax
+    bra .range
+.complete:
+    sep #$20
 .ready:
     ldx #$0010
     jml $C2983C
@@ -122,25 +141,72 @@ FaSmallText:
     tyx
     lda.l !ui_overrides,x
     plx
+    cmp #$00
     beq .native
     cmp #$FF
-    beq .glyph
-    dec
-    sta.l $7E0000,x
-    lda $7E
-    and #$FC
-    ora #$03
-    sta.l $7E0001,x
-    inx
-    inx
+    beq .blank
+    jsr FaWriteUiTile
     iny
     dec $87
     bne FaSmallText
     jml $C2EF96
 .native:
     lda.w $0000,y
-.glyph:
     jml $C2EF83
+.blank:
+    ; Enter the native glyph writer with Z clear.
+    ora #$FF
+    jml $C2EF83
+
+FaWriteUiTile:
+    phx
+    rep #$20
+    and #$00FF
+    asl
+    tax
+    lda.l !ui_slots,x
+    sep #$20
+    plx
+    sta.l $7E0000,x
+    xba
+    pha
+    lda $7E
+    and #$FC
+    ora $01,s
+    sta.l $7E0001,x
+    pla
+    inx
+    inx
+    rts
+
+; Equipment highlighting changes the palette on both rows. Keep the
+; high two bits of each tile index so Persian cells stay in their bank.
+FaHighlightEquipment:
+    php
+    sep #$30
+    tay
+    rep #$10
+    xba
+    and #$FC
+    pha
+    ldx $61
+.column:
+    lda.l $7E0001,x
+    and #$03
+    ora $01,s
+    sta.l $7E0001,x
+    lda.l $7E0041,x
+    and #$03
+    ora $01,s
+    sta.l $7E0041,x
+    inx
+    inx
+    dey
+    bne .column
+    pla
+    plp
+    inc $02
+    jml $C2A40A
 
 FaKeyboardGrid:
     stz $7E
@@ -342,7 +408,9 @@ FaMenuName:
     bcc .persian
 .default:
     cpy #!name_editor
-    bne .stock
+    beq .editor_default
+    jmp FaDefaultMenuName
+.editor_default:
     jsr FaEditorDefault
     bcs .persian
     ; The stock one-row drawer also handles the cleared name field.
@@ -472,6 +540,23 @@ FaMenuName:
 FaEditorDefault:
     phx
     rep #$20
+    jsr FaFindDefault
+    bcc .done
+    lda.l !names+2,x
+    tax
+    lda.l $410000,x
+    sta.w !name_preview
+    lda.l $410002,x
+    sta.w !name_preview+2
+    lda.l $410004,x
+    sta.w !name_preview+4
+    ldy #!name_preview
+.done:
+    sep #$20
+    plx
+    rts
+
+FaFindDefault:
     ldx #$0000
 .find:
     lda.w $0000,y
@@ -491,22 +576,51 @@ FaEditorDefault:
     cpx.w #!name_table_bytes
     bcc .find
     clc
-    bra .done
-.matched:
-    lda.l !names+2,x
-    tax
-    lda.l $410000,x
-    sta.w !name_preview
-    lda.l $410002,x
-    sta.w !name_preview+2
-    lda.l $410004,x
-    sta.w !name_preview+4
-    ldy #!name_preview
-    sec
-.done:
-    sep #$20
-    plx
     rts
+.matched:
+    sec
+    rts
+
+FaDefaultMenuName:
+    lda $67
+    cmp #$0D
+    bcs .stock
+    phx
+    rep #$20
+    jsr FaFindDefault
+    bcc .untouched
+    txa
+    clc
+    adc.w #!ui_names
+    tay
+    plx
+    pea $5C5C
+    plb
+    plb
+    sep #$20
+.draw:
+    lda.w $0000,y
+    beq .complete
+    cmp #$FF
+    beq .blank
+    jsr FaWriteUiTile
+    bra .next
+.blank:
+    sta.l $7E0000,x
+    lda $7E
+    sta.l $7E0001,x
+    inx
+    inx
+.next:
+    iny
+    bra .draw
+.complete:
+    jml $C2F05F
+.untouched:
+    plx
+    sep #$20
+.stock:
+    jml $C2F04F
 
 FaPutMenuNameTile:
     cmp #$EF

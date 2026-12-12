@@ -1,8 +1,6 @@
 """Text-window tables for the options help and save-slot era labels."""
 
-from bidi.algorithm import get_display
-
-from tools.text.persian import encode_menu, shape
+from tools.text.persian import encode_menu_at_origin
 
 SETTINGS = (
     'صدای استریو', 'حالت نبرد', 'حافظهٔ نشانگر منو', 'حافظهٔ نشانگر نبرد',
@@ -19,8 +17,7 @@ def install_settings(rom, font):
         table = bytearray()
         cursor = address + 2 * len(labels)
         for text in labels:
-            width = sum(font.bitmap(char)[0] for char in get_display(shape(text), base_dir='R'))
-            encoded = encode_menu((text,), font, right_edge=min(208, width), left_edge=0)
+            encoded = encode_menu_at_origin(text, font)
             table.extend((cursor & 0xFFFF).to_bytes(2, 'little'))
             rom[cursor:cursor + len(encoded)] = encoded
             cursor += len(encoded)

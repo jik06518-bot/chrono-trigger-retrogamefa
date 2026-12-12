@@ -2,6 +2,7 @@
 exhirom
 
 !text = $31
+!text_tiles = $10
 !bank = $33
 !pen = $34
 !glyph = $35
@@ -86,7 +87,7 @@ endmacro
 
 org $410000
 ; $02 xx sets the pen, $02 $01 restores the name pen, $02 $FF xx draws a narrow glyph.
-; $02 $FE xx sets the pen after clearing the startup prompt's reused tiles.
+; $02 $FE xx sets the pen after clearing a menu's reused text tiles.
 ; $01 xx follows the game's existing wide-character dispatch.
 FaControl:
     cpy #$0002
@@ -100,7 +101,7 @@ FaControl:
     cmp #$FF
     beq .compact
     cmp #$FE
-    beq .new_prompt_line
+    beq .clear_menu_tiles
     cmp #$FD
     beq .next
     cmp #$01
@@ -124,19 +125,19 @@ FaControl:
     xba
     lda [!text]
     jml $C25B0A
-.new_prompt_line:
-    phx
+.clear_menu_tiles:
+    phy
     rep #$20
     lda #$0000
-    ldx #$03FE
+    ldy #$03FE
 .clear:
-    sta.l $7E5E00,x
-    dex
-    dex
+    sta [!text_tiles],y
+    dey
+    dey
     bpl .clear
     inc !text
     sep #$20
-    plx
+    ply
     lda [!text]
     bra .set_pen
 
