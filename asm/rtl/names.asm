@@ -90,8 +90,11 @@ FaLoadKeyboard:
     lda #$01
     sta.l $00420B
     lda $67
+    cmp #$0E                     ; load screen after resetting with SRAM
+    beq +
     cmp #$0D
     bcs .ready
++
     lda.b #(!ui_tiles>>16)
     sta.l $004304
     rep #$20
@@ -124,12 +127,23 @@ FaLoadKeyboard:
 FaSmallText:
     sep #$20
     lda $67
+    cmp #$0E                     ; load screen after resetting with SRAM
+    beq +
     cmp #$0D
     bcs .native
++
     phb
     pla
     cmp #$FF
     beq .lookup
+    cmp #$C2
+    bne .item
+    cpy #$A3BA
+    bcc .native
+    cpy #$A3E2
+    bcc .lookup
+    bra .native
+.item:
     cmp #$CC
     bne .native
     cpy #$0B5E
@@ -583,8 +597,11 @@ FaFindDefault:
 
 FaDefaultMenuName:
     lda $67
+    cmp #$0E                     ; load screen after resetting with SRAM
+    beq +
     cmp #$0D
     bcs .stock
++
     phx
     rep #$20
     jsr FaFindDefault
@@ -975,3 +992,20 @@ FaNameRecord:
 .invalid:
     clc
     rts
+
+; Save-slot backgrounds originally indexed the full 160-tile window
+; collection at $300, now used for the text atlas. Use the same current
+; 20-tile window as the other panels, including its palette.
+pushpc
+assert read4($C2ECE4) == $0A0D8CAD
+org $C2ECE4
+    lda #$DC
+    sta.w $0D47
+    bra +
+    skip 7
++
+assert pc() == $C2ECF2
+assert read4($C2D331) == $8D0D79BD
+org $C2D331
+    lda.w $0D8C
+pullpc

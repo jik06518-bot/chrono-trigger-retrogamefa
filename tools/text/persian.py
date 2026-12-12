@@ -248,7 +248,7 @@ def tags(text):
     return [tag for tag in TOKEN.findall(text) if tag not in QUOTES]
 
 
-def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
+def encode_dialogue(text, font, right_edge=RIGHT_EDGE, *, choice=None):
     pieces = TOKEN.split(text)
     line = []
     commands = []
@@ -292,8 +292,15 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
             row.append((3, delay))
 
     encoded_rows = []
-    available = right_edge - LEFT_EDGE
-    for row, tag in rows:
+    last_page = max((i + 1 for i, (_, tag) in enumerate(rows)
+                     if tag in ("instant full break", "page break+3", "full break", "page break")),
+                    default=0)
+    if choice is not None and not 0 <= choice >> 2 <= choice & 3 < len(rows) - last_page:
+        raise UnsupportedText("choice outside final page")
+    for line_no, (row, tag) in enumerate(rows):
+        selectable = choice is not None and choice >> 2 <= line_no - last_page <= choice & 3
+        edge = 216 if selectable else right_edge
+        available = edge - LEFT_EDGE
         def width(compact):
             return sum(
                 font.bitmap(op, compact=compact)[0] if isinstance(op, str)
@@ -304,15 +311,16 @@ def encode_dialogue(text, font, right_edge=RIGHT_EDGE):
         compact = width(False) > available
         if compact and width(True) > available:
             raise UnsupportedText("line exceeds the dialogue box")
-        encoded_rows.append((row, tag, compact))
+        encoded_rows.append((row, tag, compact, edge))
 
-    data = bytearray((2, right_edge))
-    for row, tag, compact in encoded_rows:
+    data = bytearray()
+    for row, tag, compact, edge in encoded_rows:
+        data.extend((2, edge))
         prefix = (2, 0xFF) if compact else (1,)
         for op in row:
             data.extend((*prefix, font.index(op)) if isinstance(op, str) else op)
         if tag is not None:
-            data.extend((BREAKS[tag], 2, right_edge))
+            data.append(BREAKS[tag])
     data.append(0)
     return data
 

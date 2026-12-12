@@ -5,6 +5,7 @@ from bidi.algorithm import get_display
 from PIL import Image, ImageDraw
 
 from tools.text.keyboard import menu_tiles
+from tools.text.menu_pixels import hinted_ink
 from tools.text.pixel_grid import joining_edges, persian_tile
 from tools.text.persian import shape
 
@@ -39,7 +40,7 @@ GOLD_SUFFIXES = (0xC501, 0xC7CD, 0xC965, 0xC98F)
 TILE_RANGES = ((0x300, 160), (0x3B0, 44), (0x1A0, 16),
                (0x198, 8), (0x3F0, 15), (0x2FD, 3))
 TILE_LIMIT = sum(length for _, length in TILE_RANGES)
-PACKED_LABELS = {'سطح', 'زمان', 'جان', 'مانا', 'خرید', 'فروش', 'موجودی', 'تجهیزشده', 'آیتم'}
+PACKED_LABELS = {'سطح', 'جان', 'مانا'}
 BADGES_OFFSET = 0x2400
 BADGES_LENGTH = 4 * 12 * 32
 SHORTCUT_OFFSET = 0x2A00
@@ -61,6 +62,8 @@ def menu_tile_layout():
     for i, destination in enumerate((0x4060, 0x4160, 0x4260, 0x4360)):
         transfers.extend((SHORTCUT_OFFSET + i * 0x80).to_bytes(2, 'little') +
                          b'\x80\x00' + destination.to_bytes(2, 'little'))
+    # Settings icon and digits live in the regular menu tile set.
+    transfers.extend(bytes.fromhex('002C4001400D 402D80000016'))
     transfers.extend(b'\0' * 6)
     return transfers, slots
 
@@ -70,6 +73,9 @@ def small_font(font):
 
     @cache
     def ink_for(char):
+        hinted = hinted_ink(char)
+        if hinted is not None:
+            return hinted
         left, _, right, _ = face.getbbox(char, anchor='ls')
         width = max(6 if char == "ﺂ" else 4, min(8, round((right - left) / 6)))
         return persian_tile(face, char, width=width, height=8, baseline=5,
@@ -145,6 +151,9 @@ def menu_assets(rom, font, item_names, names, techs):
         return bytes(0xFF if char == ' ' else tile_code(letter_tile(char))
                      for char in get_display(shape(text), base_dir='R'))
 
+    for i, text in enumerate(('سلاح', 'کلاه', 'زره', 'زیور')):
+        put(0xA3BA + 10*i, word_cells(text).center(10, b'\xFF'))
+
     for address, width, text in MENU_LABELS:
         raw = rom[0x3F0000 + address:0x3F0000 + address + width]
         if any(ch < 0xA0 for ch in raw):
@@ -152,6 +161,9 @@ def menu_assets(rom, font, item_names, names, techs):
         visual = get_display(shape(text), base_dir='R')
         data = (packed_cells(visual, width) if text in PACKED_LABELS or len(visual) > width
                 else word_cells(text).ljust(width, b'\xFF'))
+        if address == 0xC94B:
+            # Leave a two-cell gap for the hand over the second option.
+            data = packed_cells(visual, 3) + b'\xFF'
         put(address, data)
 
     for i in range(ITEM_COUNT):
@@ -170,8 +182,7 @@ def menu_assets(rom, font, item_names, names, techs):
             raise ValueError(f'tech {index:02X} does not fit')
         put(0x15C4 + 11 * index, data.rjust(11, b'\xFF'))
     # Match the stride of the native-name lookup records in bank $41.
-    ui_names = b''.join(packed_cells(get_display(shape(name), base_dir='R'), 5,
-                                    align_right=True).ljust(12, b'\0')
+    ui_names = b''.join(word_cells(name).rjust(5, b'\xFF').ljust(12, b'\0')
                         for _, name in names)
     coin = Image.new('L', (8, 8))
     draw = ImageDraw.Draw(coin)

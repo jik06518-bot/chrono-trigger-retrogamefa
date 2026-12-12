@@ -19,6 +19,7 @@ from tools.verify_rom import read_rom, verify
 from tools.patching.bps import encode
 from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu
 
+from tools.text.interface import install_interface, CHAPTERS, install_years, menu_details
 from tools.text.battle import read_tables, battle_assets, battle_messages
 from tools.text.events import controls_match, event_text, install_variables
 from tools.text.keyboard import (
@@ -126,7 +127,7 @@ def insert_event(base, expanded, address, rows, font, skipped, validated, compac
     if not rows.keys() <= set(indices):
         raise ValueError(f"unknown index in event {address:06X}")
     # C0 carries custom positioning. C3/C4 keep the stock choice cursor.
-    special = {indices[cmd.args[0]] for _, cmd in opcodes if cmd.command in (0xC0, 0xC3, 0xC4)}
+    special = {indices[cmd.args[0]]: cmd.args[1] for _, cmd in opcodes if cmd.command in (0xC0, 0xC3, 0xC4)}
     try:
         strings = [raw_string(base, event.orig_str_index, index) for index in indices]
     except UnsupportedText as error:
@@ -150,7 +151,8 @@ def insert_event(base, expanded, address, rows, font, skipped, validated, compac
                 raise UnsupportedText("empty translation")
             if not controls_match(source, row["fa"]):
                 raise UnsupportedText("control sequence differs from source")
-            encoded = encode_dialogue(event_text(row["fa"], font, index in special), font)
+            text = event_text(row["fa"], font, index in special)
+            encoded = encode_dialogue(text, font, choice=special.get(index))
             strings[new_index] = encoded
             if b"\x02\xff" in encoded:
                 compact_entries.append(row["id"])
@@ -179,7 +181,7 @@ def insert_event(base, expanded, address, rows, font, skipped, validated, compac
 
 def insert_menu_prompts(expanded, font):
     rom = expanded.rom
-    offsets = (0x02E4D2, 0x02E5F0)
+    offsets = (0x02E4D2, 0x02E5F0, 0x02CA84, 0x02E854)
     expected = bytes.fromhex("A23BCF8E0D02A9FF8D0F02")
     prompts = [
         ("با A حرف بزن؛ با B پاک کن.", "با Start نام را تأیید کن."),
@@ -187,6 +189,8 @@ def insert_menu_prompts(expanded, font):
         ("با حوصله آیتم بردار.", "با برنامه بجنگ."),
     ]
     strings = [encode_menu(lines, font, right_edge=181, clear_tiles=True) for lines in prompts]
+    for lines in (("کدام", "ذخیره؟"), ("جای", "چه کسی؟"), ("ممکن", "نیست!"), ("برای",)):
+        strings.append(encode_menu(lines, font, 63, left_edge=8))
     table_size = 2 * len(strings)
     table = 0x5F0000
     start = table + table_size
@@ -282,6 +286,9 @@ def main():
     insert_menu_prompts(expanded, font)
     map_labels = install_scene_labels(rom, font)
     install_settings(rom, font)
+    install_interface(rom, font)
+    install_years(rom, compress, decompress)
+    rom[0x5C2C00:0x5C2DC0] = menu_details()
     ui_path = ROOT / "localization/ui"
     item_names = {int(key, 16): value for key, value in
                   (line.split("\t", 1) for line in
@@ -378,7 +385,7 @@ def main():
     report = {
         "selected": selected, "source_validated": len(validated),
         "inserted": len(inserted), "skipped": dict(skipped),
-        "map_labels": map_labels, "techs": len(techs), "enemies": len(enemies),
+        "chapters": len(CHAPTERS), "map_labels": map_labels, "techs": len(techs), "enemies": len(enemies),
         "battle_tiles": battle_tiles, "battle_messages": messages, "battle_notices": notices,
         "menu_item_names": len(item_names),
         "menu_item_descriptions": item_descriptions,
