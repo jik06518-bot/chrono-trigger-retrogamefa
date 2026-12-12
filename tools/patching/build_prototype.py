@@ -17,11 +17,13 @@ from byteops import to_file_ptr
 
 from tools.verify_rom import read_rom, verify
 from tools.patching.bps import encode
-from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu, shape, tags
+from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu, tags
 
 from tools.text.keyboard import (
-    battle_choice_assets, battle_title_assets, keyboard_assets, keyboard_guide_assets,
+    ALPHABET, FIRST_CODE, battle_choice_assets, battle_title_assets, keyboard_assets,
+    keyboard_guide_assets,
 )
+from tools.text.window import install_window
 
 ROOT = Path(__file__).resolve().parents[2]
 EVENT_TABLE = 0x3CF9F0
@@ -186,20 +188,21 @@ def insert_menu_prompts(expanded, font):
         rom[address + 7] = table >> 16
 
 
-def insert_default_names(rom, font):
+def insert_default_names(rom):
     names = (
-        ("Crono", "کرونو"), ("Marle", "مارل"), ("Lucca", "لوکا"),
-        ("Robo", "روبو"), ("Frog", "وزغ"), ("Ayla", "آیلا"),
-        ("Magus", "ماگوس"), ("Epoch", "اپوک"), ("Nadia", "نادیا"),
+        ("Crono", "کرونو"), ("Marle", "نادیا"), ("Lucca", "لوسیا"),
+        ("Robo", "روبو"), ("Frog", "گلن"), ("Ayla", "آیلا"),
+        ("Magus", "مجوس"), ("Epoch", "اپوک"), ("Nadia", "نادیا"),
     )
     table = bytearray()
     position = 0x3B00
     for index, (original, localized) in enumerate(names):
-        glyphs = shape(localized)
-        payload = bytes(byte for char in glyphs for byte in (1, font.index(char)))
+        if not 1 <= len(localized) <= 5:
+            raise ValueError(f"default name cannot fit the naming screen: {localized}")
+        payload = bytes(FIRST_CODE + ALPHABET.index(char) for char in localized).ljust(6, b"\0")
         source = CTString.from_str(original)
         pointer = 0x6146 if original == "Nadia" else 0x2C23 + 6 * index
-        table.extend(word(pointer) + word(position) + bytes((len(glyphs), len(source))))
+        table.extend(word(pointer) + word(position) + bytes((len(localized), len(source))))
         table.extend(source.ljust(6, b"\0"))
         rom[0x410000 + position:0x410000 + position + len(payload)] = payload
         position += len(payload)
@@ -267,7 +270,8 @@ def main():
         raise ValueError("prototype coverage counts do not reconcile")
 
     insert_menu_prompts(expanded, font)
-    insert_default_names(rom, font)
+    insert_default_names(rom)
+    window_tiles, window_palette = install_window(rom)
     keyboard, name_forms, grid, preview_tiles = keyboard_assets(args.rooyin, font)
     pixels, widths, right = font.tables()
     compact_pixels, compact_widths, compact_right = font.tables(compact=True)
@@ -314,6 +318,8 @@ def main():
         "retrofa-mode-labels.4bpp": choices,
         "retrofa-mode-title.4bpp": title,
         "retrofa-keyboard-guide.4bpp": guide,
+        "retrofa-window.4bpp": window_tiles,
+        "retrofa-window-palette.bin": window_palette,
         "retrofa-dialogue-map.json": (
             json.dumps(font.glyphs, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8"),

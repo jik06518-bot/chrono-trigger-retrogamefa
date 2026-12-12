@@ -9,6 +9,8 @@
 !first_tile = $01B0
 !name_buf = $0240
 !digit0 = $95
+!name_editor = $0F00
+!name_preview = $9890
 
 pushpc
 assert read4($C29837) == $10A220E2
@@ -228,9 +230,14 @@ FaMenuName:
     sep #$20
     lda.w $0000,y
     cmp #!first_name_code
-    bcc .stock
+    bcc .default
     cmp #!last_name_code+1
     bcc .persian
+.default:
+    cpy #!name_editor
+    bne .stock
+    jsr FaEditorDefault
+    bcs .persian
 .stock:
     jml $C2F04F
 .persian:
@@ -256,8 +263,11 @@ FaMenuName:
     ply
     rep #$20
     lda $00
-    cmp #$0F00
+    cmp #!name_preview
+    beq .preview
+    cmp #!name_editor
     bne .isolated
+.preview:
     jsr FaDrawNamePreview
     jmp .finish
 .isolated:
@@ -334,6 +344,47 @@ FaMenuName:
     sep #$20
     jml $C2F05F
 
+; Display the stock name in Persian until the player enters a custom one.
+; The native name field retains its bytes for the separate battle renderer.
+FaEditorDefault:
+    phx
+    rep #$20
+    ldx #$0000
+.find:
+    lda.w $0000,y
+    cmp.l !names+6,x
+    bne .next
+    lda.w $0002,y
+    cmp.l !names+8,x
+    bne .next
+    lda.w $0004,y
+    cmp.l !names+10,x
+    beq .matched
+.next:
+    txa
+    clc
+    adc #$000C
+    tax
+    cpx.w #!name_table_bytes
+    bcc .find
+    clc
+    bra .done
+.matched:
+    lda.l !names+2,x
+    tax
+    lda.l $410000,x
+    sta.w !name_preview
+    lda.l $410002,x
+    sta.w !name_preview+2
+    lda.l $410004,x
+    sta.w !name_preview+4
+    ldy #!name_preview
+    sec
+.done:
+    sep #$20
+    plx
+    rts
+
 FaPutMenuNameTile:
     cmp #$EF
     beq .blank
@@ -358,9 +409,11 @@ FaPutMenuNameTile:
 FaDrawNamePreview:
     phx
     phd
+    lda $00
+    pha
     lda #$0200
     tcd
-    lda #$0F00
+    pla
     sta !subptr
     sep #$20
     lda #$7E

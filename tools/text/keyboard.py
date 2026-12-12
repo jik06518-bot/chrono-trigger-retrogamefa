@@ -18,6 +18,50 @@ GRID_ROWS = (
 
 
 
+# At 8 pixels these keys need explicit room for their dots and accents.
+ONE_DOT = (0x10,)
+TWO_DOTS = (0x28,)
+THREE_DOTS = (0x10, 0x28)
+BOWL = (0x42, 0x42, 0x3C)
+JEEM = (0x38, 0x0C, 0x38, 0x40)
+REH = (0x0C, 0x04, 0x08, 0x30)
+KEY_HINTS = {
+    "ب": (0, 0, *BOWL, 0, *ONE_DOT, 0),
+    "پ": (0, 0, *BOWL, 0, *reversed(THREE_DOTS)),
+    "ت": (0, *TWO_DOTS, 0, *BOWL, 0, 0),
+    "ث": (*THREE_DOTS, 0, *BOWL, 0, 0),
+    "ج": (*JEEM, 0x40, 0x48, 0x40, 0x38),
+    "چ": (*JEEM, 0x40, 0x54, 0x48, 0x30),
+    "ح": (*JEEM, 0x40, 0x40, 0x38, 0),
+    "خ": (*ONE_DOT, 0, *JEEM, 0x40, 0x38),
+    "ذ": (0, *ONE_DOT, 0, 0x18, 0x0C, 0x04, 0x38, 0),
+    "ر": (0, 0, 0, *REH, 0),
+    "ز": (0, 0x08, 0, *REH, 0),
+    "ژ": (0x08, 0x14, 0, *REH, 0),
+    "س": (0, 0, 0, 0x4A, 0x4A, 0x3C, 0x20, 0x18),
+    "ش": (*THREE_DOTS, 0, 0x4A, 0x4A, 0x3C, 0x20, 0x18),
+    "ط": (0, 0x40, 0x40, 0x5C, 0x62, 0x7C, 0, 0),
+    "ظ": (0x08, 0x40, 0x40, 0x5C, 0x62, 0x7C, 0, 0),
+    "ک": (0, 0x0C, 0x10, 0x1C, 0x42, 0x42, 0x3C, 0),
+    "گ": (0x0C, 0x20, 0x0C, 0x1C, 0x42, 0x42, 0x3C, 0),
+    "آ": (0x2C, 0x50, 0, 0x0C, 0x0C, 0x0C, 0x0C, 0),
+    "أ": (0x0C, 0x10, 0x1C, 0, 0x0C, 0x0C, 0x0C, 0),
+    "۰": (0, 0, 0, 0x38, 0x28, 0x38, 0, 0),
+}
+
+
+def key_tile(face, char):
+    if char in KEY_HINTS:
+        rows = KEY_HINTS[char]
+        ink = Image.new("L", (8, 8))
+        ink.putdata([255 if row & (0x80 >> x) else 0 for row in rows for x in range(8)])
+    else:
+        ink = glyph_ink(face, char, height=8, baseline=5, max_width=8, threshold=104)
+    if not ink.getbbox():
+        raise ValueError(f"empty keyboard glyph {char!r}")
+    return bytes(menu_tiles(ink, 1))
+
+
 def menu_tiles(ink, tile_count, colour=3):
     pixels = bytearray(tile_count * ((ink.height + 7) // 8) * 32)
     left = (tile_count * 8 - ink.width) // 2
@@ -65,14 +109,15 @@ def keyboard_guide_assets(path):
 
 def keyboard_assets(path, dialogue_font):
     small = ImageFont.truetype(str(path), 32, layout_engine=ImageFont.Layout.BASIC)
+    key_face = ImageFont.truetype(str(path), 40, layout_engine=ImageFont.Layout.BASIC)
     tiles, shape_table = bytearray(0x600), bytearray()
     compact_widths = {}
     name_tiles = bytearray(256 * 32)
-    for i, char in enumerate(ALPHABET):
-        ink = glyph_ink(small, char, height=8, baseline=5, max_width=6, threshold=96)
-        if not ink.getbbox():
-            raise ValueError(f"empty keyboard glyph {char!r}")
-        tiles[i * 32:(i + 1) * 32] = menu_tiles(ink, 1)
+    keys = [key_tile(key_face, char) for char in ALPHABET]
+    if len(set(keys)) != len(ALPHABET):
+        raise ValueError("two keyboard characters have the same appearance")
+    tiles[:len(ALPHABET) * 32] = b"".join(keys)
+    for char in ALPHABET:
         forms = FORMS.get(char, {})
         flags = ("final" in forms) | (("initial" in forms) << 1)
         widths = compact_widths.setdefault(flags, [0] * len(STYLES))

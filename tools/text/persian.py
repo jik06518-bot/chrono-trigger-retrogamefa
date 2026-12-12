@@ -196,7 +196,7 @@ class PixelFont:
         if right_join:
             alpha.putpixel((width - 1, 7), 255)
 
-        core_threshold, edge_threshold = (120, 58) if is_persian else (104, 76)
+        core_threshold, edge_threshold = (112, 78) if is_persian else (104, 80)
         left_plane, right_plane = bytearray(), bytearray()
         previous = 0
         for y in range(12):

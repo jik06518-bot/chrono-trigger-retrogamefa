@@ -369,7 +369,7 @@ FaName:
     adc #$000C
     tax
     sep #$20
-    cpx #!name_table_bytes
+    cpx.w #!name_table_bytes
     bcc .find
     bra .latin
 .candidate:
@@ -396,7 +396,7 @@ FaName:
     sta !subbank
     lda.l !names+4,x
     sta !subleft
-    bra .original
+    jmp FaMakeName
 .latin:
     ldy #$0000
 .measure:
