@@ -24,10 +24,10 @@ extract: verify-rom
 TRANSLATION ?=
 ASAR ?= asar
 FA_FONT ?= $(CURDIR)/build/fonts/Vazirmatn-Medium.ttf
+DIALOGUE_FONT ?= $(CURDIR)/build/fonts/PersianScreen-Regular.ttf
 ARAD_FONT ?= $(CURDIR)/build/fonts/Arad-SemiBold.ttf
 ROOYIN_FONT ?= $(CURDIR)/build/fonts/RooyinFree-Bold.ttf
 UNIXEL_FONT ?= $(CURDIR)/build/fonts/unixel-Regular.ttf
-YEKAN_FONT ?= $(CURDIR)/build/fonts/Yekan.ttf
 SAMIM_FONT ?= $(CURDIR)/build/fonts/Samim-Medium.ttf
 PROTOTYPE_DIR ?= $(CURDIR)/build/prototype
 
@@ -38,8 +38,8 @@ prototype:
 	@assembler="$$(command -v "$(ASAR)")" && \
 	cd "$(JOT)/sourcefiles" && PYTHONPATH="$(CURDIR):$$PWD:$$PYTHONPATH" \
 		$(PYTHON) -m tools.patching.build_prototype --rom "$(ROM)" \
-		--translation "$(TRANSLATION)" --asar "$$assembler" --font "$(FA_FONT)" --arad "$(ARAD_FONT)" --rooyin "$(ROOYIN_FONT)" \
-		--unixel "$(UNIXEL_FONT)" --yekan "$(YEKAN_FONT)" --samim "$(SAMIM_FONT)" --output "$(PROTOTYPE_DIR)"
+		--translation "$(TRANSLATION)" --asar "$$assembler" --font "$(FA_FONT)" --dialogue-font "$(DIALOGUE_FONT)" --arad "$(ARAD_FONT)" --rooyin "$(ROOYIN_FONT)" \
+		--unixel "$(UNIXEL_FONT)" --samim "$(SAMIM_FONT)" --output "$(PROTOTYPE_DIR)"
 
 .PHONY: font-sources
 font-sources:

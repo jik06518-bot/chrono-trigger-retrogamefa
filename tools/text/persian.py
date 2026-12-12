@@ -6,7 +6,7 @@ from functools import lru_cache
 
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
-from tools.text.pixel_grid import MarkLayoutError, joining_edges, mark_for, persian_tile
+from tools.text.pixel_grid import joining_edges
 
 RIGHT_EDGE = 231
 LEFT_EDGE = 12
@@ -134,92 +134,84 @@ def strengthen_strokes(alpha):
     return result
 
 
-class PixelFont:
-    """RetroFA Dialogue, an Unixel-derived 12-row font with two widths."""
+DIALOGUE_HEIGHT = 16
+DIALOGUE_BASELINE = 11
+DIALOGUE_STRIDE = DIALOGUE_HEIGHT * 2
+FONT_THRESHOLD = 99
 
-    def __init__(self, path, punctuation_path, unixel_path, yekan_path, samim_path):
+
+def screen_glyph(face, char):
+    """Rasterize the 13 px source on the shared 16 px dialogue baseline."""
+    left, top, right, bottom = face.getbbox(char, anchor="ls")
+    above = max(-top, DIALOGUE_BASELINE)
+    below = max(bottom, DIALOGUE_HEIGHT - DIALOGUE_BASELINE)
+    source = Image.new("L", (max(1, right - left), above + below))
+    ImageDraw.Draw(source).text((-left, above), char, font=face, fill=255, anchor="ls")
+    fitted = Image.new("L", (source.width, DIALOGUE_HEIGHT))
+    upper = source.crop((0, 0, source.width, above))
+    lower = source.crop((0, above, source.width, source.height))
+    fitted.paste(upper.resize((source.width, DIALOGUE_BASELINE), Image.Resampling.BOX))
+    fitted.paste(lower.resize((source.width, DIALOGUE_HEIGHT - DIALOGUE_BASELINE),
+                              Image.Resampling.BOX), (0, DIALOGUE_BASELINE))
+    box = fitted.point(lambda pixel: 255 if pixel >= FONT_THRESHOLD else 0).getbbox()
+    if not box:
+        raise UnsupportedText(f"empty glyph U+{ord(char):04X}")
+    return fitted.crop((box[0], 0, box[2], DIALOGUE_HEIGHT))
+
+
+class PixelFont:
+    """Persian Screen Regular in Chrono Trigger's native two-tile glyph slot."""
+
+    def __init__(self, screen_path, vazir_path, arad_path):
         basic = ImageFont.Layout.BASIC
-        self.vazir_metrics = ImageFont.truetype(str(path), 46, layout_engine=basic)
-        self.arad = ImageFont.truetype(str(punctuation_path), 42, layout_engine=basic)
-        self.unixel = ImageFont.truetype(str(unixel_path), 50, layout_engine=basic)
-        self.samim = ImageFont.truetype(str(samim_path), 48, layout_engine=basic)
-        self.yekan = ImageFont.truetype(str(yekan_path), 46, layout_engine=basic)
+        self.screen = ImageFont.truetype(str(screen_path), 13, layout_engine=basic)
+        self.vazir_metrics = ImageFont.truetype(str(vazir_path), 46, layout_engine=basic)
+        self.arad_metrics = ImageFont.truetype(str(arad_path), 42, layout_engine=basic)
         self.glyphs = {}
 
     @lru_cache(maxsize=512)
     def bitmap(self, char, *, compact=False):
         if char == " ":
-            return (3 if compact else 5), bytes(24), bytes(24)
-        if ud.category(char) in {"Cc", "Cf", "Cs", "Co", "Cn"}:
+            return (3 if compact else 4), bytes(DIALOGUE_STRIDE), bytes(DIALOGUE_STRIDE)
+        category = ud.category(char)
+        if category in {"Cc", "Cf", "Cs", "Co", "Cn"}:
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        is_persian = ud.category(char).startswith("L") and "ARABIC" in ud.name(char, "")
-        if ud.category(char).startswith("L") and not (is_persian or char.isascii()):
+        is_persian = category.startswith("L") and "ARABIC" in ud.name(char, "")
+        if category.startswith("L") and not (is_persian or char.isascii()):
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        if is_persian:
-            face, grid = self.unixel, (44, 16)
-        elif char.isdigit() or char in "٬٫":
-            face, grid = self.arad, (38, 17)
-        elif char in "،؛؟«»":
-            face, grid = self.samim, (40, 18)
-        elif char == "-":
-            face, grid = self.unixel, (44, 18)
-        else:
-            face, grid = self.yekan, (40, 18)
-        alpha = glyph_coverage(
-            face, char, height=12, baseline=8, max_width=12, vertical_grid=grid,
-            body_grid=(24, 6) if is_persian else None,
-        )
-        ink_box = alpha.point(lambda pixel: 255 if pixel >= 112 else 0).getbbox()
-        if not ink_box:
-            raise UnsupportedText(f"empty glyph U+{ord(char):04X}")
+        source = screen_glyph(self.screen, char)
         left_join, right_join = joining_edges(char)
-        left = 0 if left_join else ink_box[0]
-        right = alpha.width if right_join else ink_box[2]
-        alpha = alpha.crop((left, 0, right, 12))
-
-        before = int(not left_join)
-        after = int(not right_join)
-        advance = min(12, max(2, alpha.width) + before + after)
+        before, after = int(not left_join), int(not right_join)
+        advance = max(2, min(16, source.width + before + after))
         if compact:
-            previous_face = self.vazir_metrics if is_persian else self.arad
-            left, _, right, _ = previous_face.getbbox(char, anchor="ls")
+            metrics = self.vazir_metrics if is_persian else self.arad_metrics
+            left, _, right, _ = metrics.getbbox(char, anchor="ls")
             advance = max(2, min(10, round((right - left) / 4))) + before
             if advance <= before + after + 1:
                 before = 0
-
         width = advance - before - after
-        if is_persian:
-            if mark_for(char) and width < 3:
-                # Preserve the advance while giving narrow accents three columns.
-                before = 0
-                after = max(0, advance - 3)
-                width = advance - after
-            tile = dict(width=width, height=12, baseline=8, joins=(left_join, right_join))
-            try:
-                alpha = persian_tile(self.unixel, char, threshold=78, **tile)
-            except MarkLayoutError:
-                alpha = persian_tile(self.vazir_metrics, char, **tile)
-        elif width != alpha.width:
-            alpha = alpha.resize((width, 12), Image.Resampling.BOX)
-        core_threshold, edge_threshold = (112, 78) if is_persian else (104, 80)
-        left_plane, right_plane = bytearray(), bytearray()
+        if source.width > width:
+            source = source.resize((width, DIALOGUE_HEIGHT), Image.Resampling.BOX)
+        ink = Image.new("L", (advance, DIALOGUE_HEIGHT))
+        ink.paste(source, (before, 0))
+        # Shaped forms meet on the row immediately above the baseline.
+        join_row = DIALOGUE_BASELINE - 1
+        if left_join:
+            ink.putpixel((0, join_row), 255)
+        if right_join:
+            ink.putpixel((advance - 1, join_row), 255)
+
+        lo, hi = bytearray(), bytearray()
         previous = 0
-        for y in range(12):
-            fill = 0
-            fringe = 0
-            for x in range(width):
-                pixel = alpha.getpixel((x, y))
-                if pixel >= core_threshold:
-                    fill |= 0x800 >> (x + before)
-                elif pixel >= edge_threshold:
-                    fringe |= 0x800 >> (x + before)
-            # 3 is the bright core. Use a softer edge and a one-row shadow.
-            plane0 = fill if is_persian else fill | (previous & ~fringe)
-            plane1 = fill | fringe
+        mask = (0xFFFF << (16 - advance)) & 0xFFFF
+        for y in range(DIALOGUE_HEIGHT):
+            fill = sum(0x8000 >> x for x in range(advance) if ink.getpixel((x, y)) >= FONT_THRESHOLD)
+            shadow = (previous >> 1) & mask & ~fill
+            plane0 = fill | shadow
+            lo.extend((plane0 >> 8, fill >> 8))
+            hi.extend((plane0 & 255, fill & 255))
             previous = fill
-            left_plane.extend((plane0 >> 4, plane1 >> 4))
-            right_plane.extend((plane0 & 15, plane1 & 15))
-        return advance, bytes(left_plane), bytes(right_plane)
+        return advance, bytes(lo), bytes(hi)
 
     def index(self, char):
         if char not in self.glyphs:
@@ -229,14 +221,14 @@ class PixelFont:
         return self.glyphs[char]
 
     def tables(self, *, compact=False):
-        rows, widths, right = bytearray(256 * 24), bytearray(256), bytearray(128 * 24)
+        stride = DIALOGUE_STRIDE
+        left, widths, right = bytearray(256 * stride), bytearray(256), bytearray(256 * stride)
         for char, index in self.glyphs.items():
-            width, pixels, nibble = self.bitmap(char, compact=compact)
-            widths[index] = width
-            rows[index * 24:(index + 1) * 24] = pixels
-            for y, value in enumerate(nibble):
-                right[(index // 2) * 24 + y] |= value << (0 if index & 1 else 4)
-        return rows, widths, right
+            widths[index], lo, hi = self.bitmap(char, compact=compact)
+            start = index * stride
+            left[start:start + stride] = lo
+            right[start:start + stride] = hi
+        return left, widths, right
 
 
 def tags(text):

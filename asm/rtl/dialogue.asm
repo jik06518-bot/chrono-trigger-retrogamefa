@@ -13,10 +13,10 @@ exhirom
 !first_text_bank = $42
 !menu_bank = $5F
 !end_text_bank = $60
-!glyph_data = $412000
-!width_table = $413800
-!right_data = $414000
-!compact_offset = $7000
+!glyph_data = $5E0000
+!right_data = $5E2000
+!width_table = $5E4000
+!compact_offset = $5000
 !compact_widths = !width_table+!compact_offset
 !names = $413A00
 !name_table_bytes = 12*9
@@ -157,21 +157,10 @@ FaGlyph:
     asl
     asl
     asl
-    sta $6C
     asl
-    clc
-    adc $6C
-    adc.w #(!glyph_data&$FFFF)
+    asl
     sta !font
-    txa
-    lsr
-    asl
-    asl
-    asl
-    sta $6C
-    asl
     clc
-    adc $6C
     adc.w #(!right_data&$FFFF)
     sta !right
     lda !glyph
@@ -236,30 +225,21 @@ FaAdvance:
     sec
     jml $C25E22
 
-; Native left-to-right rows overwrite pixels to the right of their pen.
-; For strings in the expansion, blend all three destination bytes instead.
+; A 16-pixel glyph shifted within a tile can reach three destination bytes.
+; Blend them for all custom glyphs and retain the stock path for native ones.
 FaRow2bpp:
-    jsr IsRtlBank
+    jsr IsFaGlyph
     bcs FaBlendRow
     ldy $60
     lda [!font],y
     jml $C25E8D
 
 FaRow4bpp:
-    jsr IsRtlBank
+    jsr IsFaGlyph
     bcs FaBlendRow
     ldy $60
     lda [!font],y
     jml $C25F5E
-
-IsRtlBank:
-    lda !bank
-    cmp #!menu_bank
-    beq .no
-    jmp IsFaBank
-.no:
-    clc
-    rts
 
 IsFaBank:
     lda !bank
@@ -279,18 +259,6 @@ FaBlendRow:
     lda [!font],y
     sta $65
     lda [!right],y
-    lsr $62
-    bcc .even
-    rol $62
-    asl
-    asl
-    asl
-    asl
-    bra .shift_setup
-.even:
-    rol $62
-    and #$F0
-.shift_setup:
     sta $64
     stz $63
     ldx $6A

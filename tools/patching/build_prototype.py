@@ -74,7 +74,7 @@ class Expansion:
             self.cursor = (self.cursor + 0xFFFF) & ~0xFFFF
         address = self.cursor
         self.cursor += size
-        if self.cursor > 0x5F0000:
+        if self.cursor > 0x5E0000:
             raise ValueError("prototype expansion is full")
         return address
 
@@ -225,10 +225,10 @@ def main():
     parser.add_argument("--rom", type=Path, required=True)
     parser.add_argument("--translation", type=Path, required=True)
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--dialogue-font", type=Path, required=True)
     parser.add_argument("--arad", type=Path, required=True)
     parser.add_argument("--rooyin", type=Path, required=True)
     parser.add_argument("--unixel", type=Path, required=True)
-    parser.add_argument("--yekan", type=Path, required=True)
     parser.add_argument("--samim", type=Path, required=True)
     parser.add_argument("--asar", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -240,7 +240,7 @@ def main():
     grouped = load_translation(args.translation)
     rom = bytearray(base + bytes(0x200000))
     expanded = Expansion(rom)
-    font = PixelFont(args.font, args.arad, args.unixel, args.yekan, args.samim)
+    font = PixelFont(args.dialogue_font, args.font, args.arad)
     index_by_event = defaultdict(set)
     locations = args.location if args.location else range(0x200)
     for location in locations:
@@ -275,10 +275,12 @@ def main():
     keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
     pixels, widths, right = font.tables()
     compact_pixels, compact_widths, compact_right = font.tables(compact=True)
-    rom[0x419000:0x41A800] = compact_pixels
-    rom[0x41A800:0x41A900] = compact_widths
-    rom[0x41B000:0x41BC00] = compact_right
-    rom[0x414000:0x414000 + len(right)] = right
+    rom[0x5E0000:0x5E2000] = pixels
+    rom[0x5E2000:0x5E4000] = right
+    rom[0x5E4000:0x5E4100] = widths
+    rom[0x5E5000:0x5E7000] = compact_pixels
+    rom[0x5E7000:0x5E9000] = compact_right
+    rom[0x5E9000:0x5E9100] = compact_widths
     rom[0x415000:0x415000 + len(keyboard)] = keyboard
     rom[0x41C000:0x41C000 + len(wide_keyboard)] = wide_keyboard
     rom[0x417000:0x419000] = preview_tiles[:0x2000]
@@ -301,8 +303,6 @@ def main():
     rom[0x3FC900] = 1  # High tile bit for 4bpp Persian menu tiles.
     rom[0x3FC904:0x3FC90A] = bytes(range(0xB0, 0xB6))
     rom[0x3FC90C:0x3FC911] = bytes(range(0xB6, 0xBB))
-    rom[0x412000:0x413800] = pixels
-    rom[0x413800:0x413900] = widths
     fix_header(rom)
     args.output.mkdir(parents=True, exist_ok=True)
     output_rom = args.output / "chrono-trigger-fa-test.sfc"
