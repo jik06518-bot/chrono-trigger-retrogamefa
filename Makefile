@@ -23,7 +23,9 @@ extract: verify-rom
 
 TRANSLATION ?=
 ASAR ?= asar
-FA_FONT ?= /usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf
+FA_FONT ?= $(CURDIR)/build/fonts/Vazirmatn-Medium.ttf
+ARAD_FONT ?= $(CURDIR)/build/fonts/Arad-SemiBold.ttf
+ROOYIN_FONT ?= $(CURDIR)/build/fonts/RooyinFree-Bold.ttf
 PROTOTYPE_DIR ?= $(CURDIR)/build/prototype
 
 .PHONY: prototype
@@ -33,4 +35,8 @@ prototype:
 	@assembler="$$(command -v "$(ASAR)")" && \
 	cd "$(JOT)/sourcefiles" && PYTHONPATH="$(CURDIR):$$PWD:$$PYTHONPATH" \
 		$(PYTHON) -m tools.patching.build_prototype --rom "$(ROM)" \
-		--translation "$(TRANSLATION)" --asar "$$assembler" --font "$(FA_FONT)" --output "$(PROTOTYPE_DIR)"
+		--translation "$(TRANSLATION)" --asar "$$assembler" --font "$(FA_FONT)" --arad "$(ARAD_FONT)" --rooyin "$(ROOYIN_FONT)" --output "$(PROTOTYPE_DIR)"
+
+.PHONY: font-sources
+font-sources:
+	$(PYTHON) tools/text/fetch_fonts.py

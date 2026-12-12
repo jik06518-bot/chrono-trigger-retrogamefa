@@ -65,44 +65,67 @@ def shape(text):
     return "".join(result)
 
 
-class PixelFont:
-    """A 12-row, 2bpp SNES font derived from Noto Sans Arabic Bold."""
+def glyph_ink(font, char, *, height, baseline, max_width, threshold):
+    """Render at 4x resolution before snapping stems and dots to pixels."""
+    left, top, right, bottom = font.getbbox(char, anchor="ls")
+    above = max(baseline * 4, -top)
+    below = max((height - baseline) * 4, bottom)
+    canvas = Image.new("L", (max(1, right - left), above + below))
+    ImageDraw.Draw(canvas).text((-left, above), char, font=font, fill=255, anchor="ls")
+    width = min(max_width, max(2, round(canvas.width / 4)))
+    small = Image.new("L", (width, height))
+    for start, stop, rows, y in (
+        (0, above, baseline, 0), (above, canvas.height, height - baseline, baseline)
+    ):
+        half = canvas.crop((0, start, canvas.width, stop))
+        small.paste(half.resize((width, rows), Image.Resampling.LANCZOS), (0, y))
+    return small.point(lambda pixel: 255 if pixel >= threshold else 0)
 
-    def __init__(self, path):
-        self.font = ImageFont.truetype(str(path), 44, layout_engine=ImageFont.Layout.BASIC)
+
+
+class PixelFont:
+    """RetroFA Dialogue, a variable-width 12-row SNES font."""
+
+    def __init__(self, path, punctuation_path):
+        self.font = ImageFont.truetype(str(path), 46, layout_engine=ImageFont.Layout.BASIC)
+        self.punctuation = ImageFont.truetype(
+            str(punctuation_path), 42, layout_engine=ImageFont.Layout.BASIC
+        )
         self.glyphs = {}
 
     @lru_cache(maxsize=256)
     def bitmap(self, char):
         if char == " ":
-            return 3, bytes(24)
+            return 3, bytes(24), bytes(24)
         if ud.category(char) in {"Cc", "Cf", "Cs", "Co", "Cn"}:
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        if ud.category(char).startswith("L") and not (
-            "ARABIC" in ud.name(char, "") or char.isascii()
-        ):
+        is_arabic_letter = ud.category(char).startswith("L") and "ARABIC" in ud.name(char, "")
+        if ud.category(char).startswith("L") and not (is_arabic_letter or char.isascii()):
             raise UnsupportedText(f"unsupported character U+{ord(char):04X}")
-        left, top, right, bottom = self.font.getbbox(char, anchor="ls")
-        canvas = Image.new("L", (max(1, right - left), 48))
-        ImageDraw.Draw(canvas).text((-left, 32), char, font=self.font, fill=255, anchor="ls")
-        width = min(8, max(2, round(canvas.width / 4)))
-        small = canvas.resize((width, 12), Image.Resampling.LANCZOS)
-        ink = small.point(lambda pixel: 255 if pixel >= 84 else 0)
+        face = self.font if is_arabic_letter else self.punctuation
+        ink = glyph_ink(face, char, height=12, baseline=8, max_width=10, threshold=96)
         if not ink.getbbox():
             raise UnsupportedText(f"empty glyph U+{ord(char):04X}")
         style = ud.decomposition(char).split()[:1]
-        if style in (["<medial>"], ["<initial>"]):
+        left_join = style in (["<medial>"], ["<initial>"])
+        right_join = style in (["<medial>"], ["<final>"])
+        width = ink.width
+        if left_join:
             ink.putpixel((0, 7), 255)
-        if style in (["<medial>"], ["<final>"]):
+        if right_join:
             ink.putpixel((width - 1, 7), 255)
-        connected_left = style in (["<medial>"], ["<initial>"])
-        advance = width if connected_left else width + 1
-        # The next glyph in rendering order sits immediately left of this one.
-        planes = bytearray()
+        advance = width if left_join else width + 1
+        left_plane, right_plane = bytearray(), bytearray()
+        previous = 0
         for y in range(12):
-            row = sum(0x80 >> x for x in range(width) if ink.getpixel((x, y)))
-            planes.extend((row, row))
-        return advance, bytes(planes)
+            fill = sum(0x800 >> x for x in range(width) if ink.getpixel((x, y)))
+            # The stock text palette uses colour 3 for the face and 1 for shadow.
+            shadow = ((fill >> 1) | previous) & (0xFFF << (12 - min(12, advance)))
+            previous = fill
+            outline = fill | shadow
+            left_plane.extend((outline >> 4, fill >> 4))
+            right_plane.extend((outline & 15, fill & 15))
+        return advance, bytes(left_plane), bytes(right_plane)
 
     def index(self, char):
         if char not in self.glyphs:
@@ -112,12 +135,14 @@ class PixelFont:
         return self.glyphs[char]
 
     def tables(self):
-        rows, widths = bytearray(256 * 24), bytearray(256)
+        rows, widths, right = bytearray(256 * 24), bytearray(256), bytearray(128 * 24)
         for char, index in self.glyphs.items():
-            width, pixels = self.bitmap(char)
+            width, pixels, nibble = self.bitmap(char)
             widths[index] = width
             rows[index * 24:(index + 1) * 24] = pixels
-        return rows, widths
+            for y, value in enumerate(nibble):
+                right[(index // 2) * 24 + y] |= value << (0 if index & 1 else 4)
+        return rows, widths, right
 
 
 def tags(text):

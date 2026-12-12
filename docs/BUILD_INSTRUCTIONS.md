@@ -14,16 +14,19 @@ make extract ROM='/absolute/path/Chrono Trigger (USA).zip'
 
 ## پچ اولیهٔ فارسی
 
-برای ساخت نمونه، Asar 1.91، Pillow و python-bidi را نصب کنید. مسیر JSON ترجمه و ROM یا ZIP را به‌صورت مطلق بدهید.
+برای ساخت نمونه، Asar 1.91، Pillow با پشتیبانی RAQM و python-bidi را نصب کنید. مسیر JSON ترجمه و ROM یا ZIP را به‌صورت مطلق بدهید.
 
 ```sh
 python3 -m pip install -r tools/requirements-prototype.txt
 make bootstrap
+make font-sources
 make prototype ROM='/path/Chrono Trigger (USA).zip' \
   TRANSLATION='/path/chrono-trigger-fa-final.json' \
   ASAR='/path/to/asar'
 ```
 
-خروجی پیش‌فرض `build/prototype/` است. برای ساخت دوباره از `PROTOTYPE_DIR` با مسیر تازه استفاده کنید. اگر فونت در مسیر پیش‌فرض نصب نشده، `FA_FONT` را روی Noto Sans Arabic Bold تنظیم کنید. برای بازتولید بایت‌به‌بایت، نسخه‌ها و هش فونت در DEPENDENCIES.md ثبت شده‌اند.
+خروجی پیش‌فرض `build/prototype/` است. برای ساخت دوباره از `PROTOTYPE_DIR` با مسیر تازه استفاده کنید. دستور `make font-sources` سه فونت را از کامیت‌های مشخص دریافت می‌کند و SHA-256 آن‌ها را می‌سنجد. برای مسیرهای محلی می‌توانید `FA_FONT`، `ARAD_FONT` و `ROOYIN_FONT` را تنظیم کنید.
 
 پچ BPS را روی فایل SFC اصلی USA 1.0 بدون سربرگ اعمال کنید. ZIP را ابتدا باز کنید. خروجی جدید را به شبیه‌ساز بدهید. ROM ساخته‌شده، JSON ورودی و متن کامل انگلیسی محلی‌اند.
+
+در صفحهٔ نام‌گذاری، با کلیدهای جهت حرف را انتخاب کنید. A آن را اضافه می‌کند، B آخرین حرف را پاک می‌کند و Start نام را تأیید می‌کند. ظرفیت اصلی بازی پنج نویسه است.

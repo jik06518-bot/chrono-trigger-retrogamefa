@@ -15,7 +15,7 @@ exhirom
 !end_text_bank = $60
 !glyph_data = $412000
 !width_table = $413800
-!right_blank = $413900
+!right_data = $414000
 !names = $413A00
 !name_table_bytes = 12*9
 !subptr = $37
@@ -105,11 +105,14 @@ IsFaGlyph:
     lda !glyph_hi
     cmp #$01
     bne .no
+    jsr IsNameBuffer
+    bcs .yes
     lda !bank
     cmp #!first_text_bank
     bcc .no
     cmp #!end_text_bank
     bcs .no
+.yes:
     sec
     rts
 .no:
@@ -124,9 +127,8 @@ FaGlyph:
     and #$00FF
     tax
     sep #$20
-    lda !bank
-    cmp #!menu_bank
-    beq .positioned
+    jsr IsCustomForward
+    bcs .positioned
     lda !pen
     sec
     sbc.l !width_table,x
@@ -143,7 +145,16 @@ FaGlyph:
     adc $6C
     adc.w #(!glyph_data&$FFFF)
     sta !font
-    lda.w #(!right_blank&$FFFF)
+    txa
+    lsr
+    asl
+    asl
+    asl
+    sta $6C
+    asl
+    clc
+    adc $6C
+    adc.w #(!right_data&$FFFF)
     sta !right
     jml $C25DE7
 .original:
@@ -166,9 +177,8 @@ FaFontBank:
 FaAdvance:
     jsr IsFaGlyph
     bcc .original
-    lda !bank
-    cmp #!menu_bank
-    bne .done
+    jsr IsCustomForward
+    bcc .done
     rep #$20
     lda !glyph
     and #$00FF
@@ -277,9 +287,21 @@ FaBlendRow:
     sta [$73],y
     jml $C25F06
 
+incsrc "names.asm"
+
 ; Called at the start of the existing name substring. An explicit following
 ; pen command distinguishes an RTL name slot from an untouched fallback.
 FaName:
+    lda !subbank
+    cmp #$7E
+    bne .stock
+    lda [!subptr]
+    cmp #!first_name_code
+    bcc .stock
+    cmp #!last_name_code+1
+    bcs .stock
+    jmp FaMakeName
+.stock:
     jsr IsFaBank
     bcs .custom_bank
     jmp .original

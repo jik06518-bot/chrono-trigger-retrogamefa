@@ -1,0 +1,631 @@
+; Native six-byte name storage, Persian keyboard and contextual dialogue.
+!first_name_code = $70
+!last_name_code = $9E
+!keyboard_rom = $415000
+!keyboard_vram = $1B00
+!keyboard_size = $0600
+!name_table = $415600
+!space_glyph = $4157F0
+!first_tile = $01B0
+!name_buf = $0240
+!digit0 = $95
+
+pushpc
+assert read4($C29837) == $10A220E2
+org $C29837
+    jml FaLoadKeyboard
+    nop
+
+assert read4($C2E419) == $64E54520
+org $C2E419
+    jml FaKeyboardGrid
+
+assert read4($C2E330) == $FFC9ACBF
+org $C2E330
+    jsl FaKeyboardKey
+
+assert read4($C2F04A) == $AB7E7EF4
+org $C2F04A
+    jml FaMenuName
+    nop
+
+assert read1($C2E2A7) == $07
+org $C2E2A7
+    db $04                      ; wrap to the fifth row
+
+assert read1($C2E2AF) == $08
+org $C2E2AF
+    db $05
+
+assert read4($C2E356) == $690A0A0A
+org $C2E356
+    jml FaNameCursor
+    nop
+
+assert read4($C2E5A5) == $CE9AA27B
+org $C2E5A5
+    jml FaBattleTileQueue
+
+pullpc
+
+; Menu graphics initialize under forced blank. Upload 48 tiles into the
+; gap between the battle-mode $1B00 tile end and $1E00 window graphics.
+FaLoadKeyboard:
+    lda.w #$1801
+    sta.l $004300
+    lda.w #(!keyboard_rom&$FFFF)
+    sta.l $004302
+    lda.w #!keyboard_size
+    sta.l $004305
+    sep #$20
+    lda.b #(!keyboard_rom>>16)
+    sta.l $004304
+    lda #$80
+    sta.l $002115
+    rep #$20
+    lda.w #!keyboard_vram
+    sta.l $002116
+    sep #$20
+    lda #$01
+    sta.l $00420B
+    ldx #$0010
+    jml $C2983C
+
+FaKeyboardGrid:
+    stz $7E
+    rep #$30
+    lda #$0000
+    jsr FaQueueTiles
+    lda #$0010
+    jsr FaQueueTiles
+    ldx #$0000
+    ldy #$30CC
+    lda #$0005
+    sta $00
+.row:
+    lda #$000A
+    sta $02
+.key:
+    lda.l $FFC9AC,x
+    and #$00FF
+    cmp #$00EF
+    beq .space
+    clc
+    adc #!first_tile-!first_name_code
+    bra .put
+.space:
+    lda #$00FF
+.put:
+    sta.w $0000,y
+    lda #$00FF
+    sta.w $0002,y
+    iny
+    iny
+    iny
+    iny
+    inx
+    dec $02
+    bne .key
+    tya
+    clc
+    adc #$0058
+    tay
+    dec $00
+    bne .row
+    iny
+    iny
+    iny
+    iny
+    ldx #$0180
+    lda #$0002
+    sta $00
+.guide_row:
+    lda #$0010
+    sta $02
+.guide_tile:
+    txa
+    sta.w $0000,y
+    inx
+    iny
+    iny
+    dec $02
+    bne .guide_tile
+    tya
+    clc
+    adc #$0060
+    tay
+    dec $00
+    bne .guide_row
+    jml $C2E433
+
+FaBattleTileQueue:
+    rep #$30
+    lda #$0008
+    jsr FaQueueTiles
+    sep #$20
+    tdc
+    ldx #$CE9A
+    jml $C2E5A9
+
+; Append the menu's native eight-byte VRAM DMA record.
+FaQueueTiles:
+    tax
+    lda.w $0D11
+    and #$00FF
+    tay
+    lda.l FaTileRecords,x
+    sta.w $0C00,y
+    lda.l FaTileRecords+2,x
+    sta.w $0C02,y
+    lda.l FaTileRecords+4,x
+    sta.w $0C04,y
+    lda.l FaTileRecords+6,x
+    sta.w $0C06,y
+    tya
+    clc
+    adc #$0008
+    sep #$20
+    sta.w $0D11
+    rep #$20
+    rts
+
+FaTileRecords:
+    dw !keyboard_vram, !keyboard_rom&$FFFF
+    db $41
+    dw !keyboard_size
+    db $00
+    dw !keyboard_vram, $5800
+    db $41
+    dw $0160
+    db $00
+    dw $1800, $5A00
+    db $41
+    dw $0400
+    db $00
+    dw $1A00, $9890
+    db $7E
+    dw $00A0
+    db $00
+
+FaNameCursor:
+    asl
+    asl
+    asl
+    eor #$FF
+    sec
+    adc #$BC
+    jml $C2E35B
+
+FaKeyboardKey:
+    lda.l $FFC9AC,x
+    pha
+    lda.w $0F06
+    bne .done
+    stz.w $0F01
+    stz.w $0F02
+    stz.w $0F03
+    stz.w $0F04
+    stz.w $0F05
+.done:
+    pla
+    rtl
+
+; The stock name drawer has already allocated five tiles and saved
+; caller registers. Use dedicated isolated tiles in its small name field.
+FaMenuName:
+    pea $7E7E
+    plb
+    plb
+    sep #$20
+    lda.w $0000,y
+    cmp #!first_name_code
+    bcc .stock
+    cmp #!last_name_code+1
+    bcc .persian
+.stock:
+    jml $C2F04F
+.persian:
+    rep #$20
+    pei ($00)
+    pei ($02)
+    pei ($04)
+    sty $00
+    stz $02
+    phy
+    sep #$20
+.count:
+    lda.w $0000,y
+    beq .right
+    cmp #$FF
+    beq .right
+    iny
+    inc $02
+    lda $02
+    cmp #$05
+    bcc .count
+.right:
+    ply
+    rep #$20
+    lda $00
+    cmp #$0F00
+    bne .isolated
+    jsr FaDrawNamePreview
+    jmp .finish
+.isolated:
+    sep #$20
+    lda #$05
+    sec
+    sbc $02
+    sta $03
+.pad:
+    lda $03
+    beq .reverse
+    lda #$FF
+    sta.l $7E0000,x
+    lda $7E
+    sta.l $7E0001,x
+    inx
+    inx
+    dec $03
+    bra .pad
+.reverse:
+    rep #$20
+    lda $00
+    clc
+    adc $02
+    tay
+    sep #$20
+.write:
+    dey
+    lda.w $0000,y
+    cmp #!digit0
+    bcc .letter
+    cmp #!last_name_code+1
+    bcc .find_digits
+.letter:
+    jsr FaPutMenuNameTile
+    dec $02
+    bne .write
+    bra .finish
+.find_digits:
+    sty $04
+.find_start:
+    cpy $00
+    beq .digits
+    dey
+    lda.w $0000,y
+    cmp #!digit0
+    bcc .digit_start
+    cmp #!last_name_code+1
+    bcc .find_start
+.digit_start:
+    iny
+.digits:
+    phy
+.next_digit:
+    lda.w $0000,y
+    jsr FaPutMenuNameTile
+    dec $02
+    cpy $04
+    beq .end_digits
+    iny
+    bra .next_digit
+.end_digits:
+    ply
+    lda $02
+    bne .write
+.finish:
+    rep #$20
+    pla
+    sta $04
+    pla
+    sta $02
+    pla
+    sta $00
+    sep #$20
+    jml $C2F05F
+
+FaPutMenuNameTile:
+    cmp #$EF
+    beq .blank
+    clc
+    adc.b #((!first_tile-!first_name_code)&$FF)
+    sta.l $7E0000,x
+    lda $7E
+    ora #$01
+    bra .attributes
+.blank:
+    lda #$FF
+    sta.l $7E0000,x
+    lda $7E
+.attributes:
+    sta.l $7E0001,x
+    inx
+    inx
+    rts
+
+; Only the naming screen uses this connected preview. Its original
+; keyboard text scratch holds five 4bpp tiles until the next VBlank.
+FaDrawNamePreview:
+    phx
+    phd
+    lda #$0200
+    tcd
+    lda #$0F00
+    sta !subptr
+    sep #$20
+    lda #$7E
+    sta !subbank
+    lda.l $7E0002
+    sta !subleft
+    lda #$FF
+    sta !name_end
+    jsr FaBuildNameGlyphs
+    rep #$20
+    pld
+    ldx #$009E
+.clear:
+    stz.w $9890,x
+    dex
+    dex
+    bpl .clear
+    lda #$0005
+    sec
+    sbc $02
+    asl
+    asl
+    asl
+    asl
+    asl
+    clc
+    adc #$9890
+    sta $04
+    stz $00
+.copy:
+    ldx $00
+    lda.w $0241,x
+    and #$00FF
+    asl
+    asl
+    asl
+    asl
+    asl
+    clc
+    adc #$7000
+    tax
+    ldy $04
+    lda #$001F
+    mvn $7E,$41
+    sty $04
+    inc $00
+    inc $00
+    dec $02
+    bne .copy
+    lda #$0018
+    jsr FaQueueTiles
+    plx
+    lda $7E
+    and #$00FE
+    xba
+    ora #$01A0
+    ldy #$0005
+.show:
+    sta.l $7E0000,x
+    inc
+    inx
+    inx
+    dey
+    bne .show
+    rts
+
+; The name substring's five wide glyphs occupy the numeric scratch
+; buffer. States 2 and 3 cannot consume it while state 1 draws a name.
+IsNameBuffer:
+    lda $30
+    cmp #$01
+    bne .no
+    lda !subbank
+    bne .no
+    lda !subptr+1
+    cmp #$02
+    bne .no
+    lda !subptr
+    cmp #$42
+    bcc .no
+    cmp #$4B
+    bcs .no
+    sec
+    rts
+.no:
+    clc
+    rts
+
+IsCustomForward:
+    jsr IsNameBuffer
+    bcc .menu
+    lda !name_end
+    cmp #$FF
+    rts
+.menu:
+    lda !bank
+    cmp #!menu_bank
+    beq .yes
+    clc
+    rts
+.yes:
+    sec
+    rts
+
+FaMakeName:
+    lda #$FF
+    sta !name_end
+    jsr IsFaBank
+    bcc .convert
+    lda [!text]
+    cmp #$02
+    bne .convert
+    ldy #$0001
+    lda [!text],y
+    cmp #$01
+    bne .convert
+    stz !name_end
+.convert:
+    jsr FaBuildNameGlyphs
+    rep #$20
+    lda.w #!name_buf
+    sta !subptr
+    sep #$20
+    stz !subbank
+    lda #$00
+    xba
+    jml $C25BF5
+
+FaBuildNameGlyphs:
+    ldy #$0000
+    stz $66                         ; previous letter's joining flags
+.letter:
+    jsr FaNameInputChar
+    jsr FaNameRecord
+    bcc .space
+    stx $6E
+    lda.l !name_table+4,x
+    sta $67
+    and #$01
+    beq .next_join
+    lda $66
+    and #$02
+    lsr
+.next_join:
+    sta $68
+    lda $67
+    and #$02
+    beq .lookup
+    iny
+    tya
+    cmp !subleft
+    bcs .back
+    lda [!subptr],y
+    jsr FaNameRecord
+    bcc .back
+    lda.l !name_table+4,x
+    and #$01
+    asl
+    ora $68
+    sta $68
+.back:
+    dey
+.lookup:
+    rep #$20
+    lda $68
+    and #$00FF
+    clc
+    adc $6E
+    tax
+    sep #$20
+    lda.l !name_table,x
+    bra .write
+.space:
+    stz $67
+    lda.l !space_glyph
+.write:
+    sta $64
+    lda $67
+    sta $66
+    tya
+    ldx.w #$0000
+    lda !name_end
+    beq .logical
+    tya
+    sta $65
+    lda !subleft
+    dec
+    sec
+    sbc $65
+    bra .offset
+.logical:
+    tya
+.offset:
+    asl
+    rep #$20
+    and #$00FF
+    tax
+    sep #$20
+    lda #$01
+    sta $40,x
+    lda $64
+    sta $41,x
+    iny
+    tya
+    cmp !subleft
+    bcs .ready
+    jmp .letter
+.ready:
+    rts
+
+; Reverse numeric runs before the surrounding RTL glyph pass.
+FaNameInputChar:
+    lda [!subptr],y
+    cmp #!digit0
+    bcc .done
+    cmp #!last_name_code+1
+    bcs .done
+    phy
+    sty $69
+.left:
+    cpy #$0000
+    beq .start
+    dey
+    lda [!subptr],y
+    cmp #!digit0
+    bcc .past_left
+    cmp #!last_name_code+1
+    bcc .left
+.past_left:
+    iny
+.start:
+    sty $6B
+    ldy $69
+.right:
+    iny
+    tya
+    cmp !subleft
+    bcs .end
+    lda [!subptr],y
+    cmp #!digit0
+    bcc .end
+    cmp #!last_name_code+1
+    bcc .right
+.end:
+    dey
+    rep #$20
+    tya
+    clc
+    adc $6B
+    sec
+    sbc $69
+    tay
+    sep #$20
+    lda [!subptr],y
+    ply
+.done:
+    rts
+
+FaNameRecord:
+    cmp #!first_name_code
+    bcc .invalid
+    cmp #!last_name_code+1
+    bcs .invalid
+    sec
+    sbc #!first_name_code
+    rep #$20
+    and #$00FF
+    asl
+    asl
+    asl
+    tax
+    sep #$20
+    sec
+    rts
+.invalid:
+    clc
+    rts

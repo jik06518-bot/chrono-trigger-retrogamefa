@@ -19,6 +19,10 @@ from tools.verify_rom import read_rom, verify
 from tools.patching.bps import encode
 from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu, shape, tags
 
+from tools.text.keyboard import (
+    battle_choice_assets, battle_title_assets, keyboard_assets, keyboard_guide_assets,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 EVENT_TABLE = 0x3CF9F0
 EVENT_ID = re.compile(r"EV-([0-9A-F]{6})-([0-9A-F]{2})")
@@ -158,7 +162,7 @@ def insert_menu_prompts(expanded, font):
     offsets = (0x02E4D2, 0x02E5F0)
     expected = bytes.fromhex("A23BCF8E0D02A9FF8D0F02")
     prompts = [
-        ("نامت را وارد کن.", "بعد دکمهٔ شروع را بزن."),
+        ("A افزودن حرف، B پاک کردن", "برای تأیید نام، Start را بزن."),
         ("دشمن‌ها حمله می‌کنند،", "حتی اگر آماده نباشی!"),
         ("با حوصله آیتم انتخاب کن", "و با برنامه بجنگ."),
     ]
@@ -215,6 +219,8 @@ def main():
     parser.add_argument("--rom", type=Path, required=True)
     parser.add_argument("--translation", type=Path, required=True)
     parser.add_argument("--font", type=Path, required=True)
+    parser.add_argument("--arad", type=Path, required=True)
+    parser.add_argument("--rooyin", type=Path, required=True)
     parser.add_argument("--asar", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--location", type=lambda s: int(s, 16), action="append",
@@ -225,7 +231,7 @@ def main():
     grouped = load_translation(args.translation)
     rom = bytearray(base + bytes(0x200000))
     expanded = Expansion(rom)
-    font = PixelFont(args.font)
+    font = PixelFont(args.font, args.arad)
     index_by_event = defaultdict(set)
     locations = args.location if args.location else range(0x200)
     for location in locations:
@@ -254,7 +260,29 @@ def main():
 
     insert_menu_prompts(expanded, font)
     insert_default_names(rom, font)
-    pixels, widths = font.tables()
+    keyboard, name_forms, grid, preview_tiles = keyboard_assets(args.rooyin, font)
+    pixels, widths, right = font.tables()
+    rom[0x414000:0x414000 + len(right)] = right
+    rom[0x415000:0x415000 + len(keyboard)] = keyboard
+    rom[0x417000:0x417000 + len(preview_tiles)] = preview_tiles
+    rom[0x415600:0x415600 + len(name_forms)] = name_forms
+    rom[0x4157F0] = font.glyphs[" "]
+    rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
+    choices = battle_choice_assets(args.rooyin)
+    rom[0x415800:0x415800 + len(choices)] = choices
+    guide = keyboard_guide_assets(args.rooyin)
+    rom[0x415A00:0x415A00 + len(guide)] = guide
+    title = battle_title_assets(args.rooyin)
+    rom[0x416000:0x416000 + len(title)] = title
+    if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):
+        raise ValueError("unexpected title graphics DMA record")
+    rom[0x02FC63:0x02FC66] = word(0x416000, 3)
+    expected_menu = bytes.fromhex("0A0002DA02A0A2B3A8B5A40101FFB6A0A8B300")
+    if rom[0x3FC8FF:0x3FC8FF + len(expected_menu)] != expected_menu:
+        raise ValueError("unexpected battle mode tilemap commands")
+    rom[0x3FC900] = 1  # High tile bit for 4bpp Persian menu tiles.
+    rom[0x3FC904:0x3FC90A] = bytes(range(0xB0, 0xB6))
+    rom[0x3FC90C:0x3FC911] = bytes(range(0xB6, 0xBB))
     rom[0x412000:0x413800] = pixels
     rom[0x413800:0x413900] = widths
     fix_header(rom)
@@ -265,6 +293,12 @@ def main():
     font_files = {
         "retrofa-dialogue.2bpp": pixels,
         "retrofa-dialogue-widths.bin": widths,
+        "retrofa-dialogue-right.2bpp": right,
+        "retrofa-keyboard.4bpp": keyboard,
+        "retrofa-name-preview.4bpp": preview_tiles,
+        "retrofa-mode-labels.4bpp": choices,
+        "retrofa-mode-title.4bpp": title,
+        "retrofa-keyboard-guide.4bpp": guide,
         "retrofa-dialogue-map.json": (
             json.dumps(font.glyphs, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8"),

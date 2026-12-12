@@ -1,6 +1,10 @@
 import unittest
 import unicodedata
 
+from PIL import Image
+
+from tools.text.keyboard import ALPHABET, DIGITS, FIRST_CODE, GRID_ROWS, menu_tiles
+
 from tools.text.persian import UnsupportedText, encode_dialogue, encode_menu, shape
 
 
@@ -42,6 +46,22 @@ class PersianTextTests(unittest.TestCase):
             encode_menu(["AB", "C"], font, right_edge=181),
             bytes([2, 169, 1, 1, 1, 2, 5, 2, 175, 1, 3, 0]),
         )
+
+    def test_keyboard_covers_persian_letters_and_digits(self):
+        self.assertEqual(len(ALPHABET), len(set(ALPHABET)))
+        self.assertEqual(FIRST_CODE + ALPHABET.index(DIGITS[0]), 0x95)
+        self.assertEqual(FIRST_CODE + len(ALPHABET) - 1, 0x9E)
+        self.assertEqual(set(ALPHABET), set("".join(GRID_ROWS).replace(" ", "")))
+        self.assertTrue(all(len(row) == 10 for row in GRID_ROWS))
+
+    def test_tile_planes_and_second_row(self):
+        ink = Image.new("L", (8, 16))
+        ink.putpixel((0, 0), 255)
+        ink.putpixel((7, 8), 255)
+        pixels = menu_tiles(ink, 1, colour=15)
+        self.assertEqual(len(pixels), 64)
+        self.assertEqual([pixels[i] for i in (0, 1, 16, 17)], [128] * 4)
+        self.assertEqual([pixels[i] for i in (32, 33, 48, 49)], [1] * 4)
 
     def test_rejects_unsupported_controls_and_overflow(self):
         with self.assertRaises(UnsupportedText):
