@@ -19,6 +19,7 @@ from tools.verify_rom import read_rom, verify
 from tools.patching.bps import encode
 from tools.text.persian import PixelFont, UnsupportedText, encode_dialogue, encode_menu
 
+from tools.text.battle import read_tables, battle_assets, battle_messages
 from tools.text.events import controls_match, event_text, install_variables
 from tools.text.keyboard import (
     ALPHABET, FIRST_CODE, battle_choice_assets, battle_title_assets, keyboard_assets,
@@ -90,7 +91,7 @@ class Expansion:
             self.cursor = (self.cursor + 0xFFFF) & ~0xFFFF
         address = self.cursor
         self.cursor += size
-        if self.cursor > 0x5C0000:
+        if self.cursor > 0x5A0000:
             raise ValueError("prototype expansion is full")
         return address
 
@@ -292,6 +293,9 @@ def main():
     install_variables(rom, font, item_names)
     window_tiles, window_palette = install_window(rom)
     keyboard, name_forms, grid, preview_tiles, wide_keyboard = keyboard_assets(args.rooyin, font)
+    techs, enemies = read_tables(ui_path)
+    battle_tiles = battle_assets(rom, font, item_names, techs, enemies, DEFAULT_NAMES)
+    messages, notices = battle_messages(rom, font, ui_path / "battle-messages.tsv", techs, enemies)
     pixels, widths, right = font.tables()
     compact_pixels, compact_widths, compact_right = font.tables(compact=True)
     rom[0x5E0000:0x5E2000] = pixels
@@ -308,7 +312,7 @@ def main():
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
     choices = battle_choice_assets(args.dialogue_font)
-    ui_tiles, ui_overrides, ui_names = menu_assets(rom, font, item_names, DEFAULT_NAMES)
+    ui_tiles, ui_overrides, ui_names = menu_assets(rom, font, item_names, DEFAULT_NAMES, techs)
     rom[0x5C0000:0x5C0000 + len(ui_tiles)] = ui_tiles
     rom[0x5C2000:0x5C2000 + len(ui_names)] = ui_names
     transfers, tile_slots = menu_tile_layout()
@@ -374,7 +378,8 @@ def main():
     report = {
         "selected": selected, "source_validated": len(validated),
         "inserted": len(inserted), "skipped": dict(skipped),
-        "map_labels": map_labels,
+        "map_labels": map_labels, "techs": len(techs), "enemies": len(enemies),
+        "battle_tiles": battle_tiles, "battle_messages": messages, "battle_notices": notices,
         "menu_item_names": len(item_names),
         "menu_item_descriptions": item_descriptions,
         "inserted_ids": inserted, "glyphs": len(font.glyphs),

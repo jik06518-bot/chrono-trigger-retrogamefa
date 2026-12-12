@@ -50,6 +50,7 @@ FaItem:
     sta !subptr
     sep #$20
     lda #$5E
+.stream:
     sta !subbank
     lda [!subptr]
     sta !subleft
@@ -62,3 +63,42 @@ FaItem:
 .original:
     rep #$20
     jml $C25B9D
+
+pushpc
+assert read4($C25A4C) == $20C231A7
+org $C25A4C
+    jml FaEntity
+pullpc
+
+FaEntity:
+    lda !bank
+    cmp #$5A
+    beq .battle
+    lda [!text]
+    rep #$20
+    jml $C25A50
+.battle:
+    lda [!text]
+    rep #$20
+    inc !text
+    and #$00FF
+    beq .tech
+    ldx #$8000
+    bra .lookup
+.tech:
+    ldx #$6000
+.lookup:
+    stx !subptr
+    lda [$3D]
+    inc $3D
+    and #$00FF
+    asl
+    asl
+    asl
+    asl
+    asl
+    ora !subptr
+    sta !subptr
+    sep #$20
+    lda #$5A
+    jmp FaItem_stream

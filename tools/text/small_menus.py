@@ -65,28 +65,13 @@ def menu_tile_layout():
     return transfers, slots
 
 
-def menu_assets(rom, font, item_names, names):
+def small_font(font):
     face = font.screen.font_variant(size=52)
-    tiles = {}
-    overrides = bytearray(0x10000)
-
-    def tile_code(tile):
-        if not any(tile):
-            return 0xFF
-        code = tiles.setdefault(bytes(tile), len(tiles) + 1)
-        if code > TILE_LIMIT:
-            raise ValueError(f'menu atlas exceeds {TILE_LIMIT} tiles')
-        return code
-
-    def put(address, data):
-        if any(overrides[address:address + len(data)]):
-            raise ValueError(f'overlapping menu translations at {address:04X}')
-        overrides[address:address + len(data)] = data
 
     @cache
     def ink_for(char):
         left, _, right, _ = face.getbbox(char, anchor='ls')
-        width = max(4, min(8, round((right - left) / 6)))
+        width = max(6 if char == "ﺂ" else 4, min(8, round((right - left) / 6)))
         return persian_tile(face, char, width=width, height=8, baseline=5,
                             joins=joining_edges(char), threshold=90)
 
@@ -102,10 +87,6 @@ def menu_assets(rom, font, item_names, names):
         if joins[1]:
             cell.paste(255, (start + ink.width, 4, 8, 5))
         return menu_tiles(cell, 1)
-
-    def word_cells(text):
-        return bytes(0xFF if char == ' ' else tile_code(letter_tile(char))
-                     for char in get_display(shape(text), base_dir='R'))
 
     def packed_cells(visual, width, *, align_right=False):
         pieces = []
@@ -133,7 +114,36 @@ def menu_assets(rom, font, item_names, names):
         canvas = Image.new('L', (max_width, 8))
         canvas.paste(word, (max_width - word.width if align_right else 0, 0))
         packed = menu_tiles(canvas, width)
-        return bytes(tile_code(packed[i:i + 32]) for i in range(0, len(packed), 32))
+        return [packed[i:i + 32] for i in range(0, len(packed), 32)]
+
+    return letter_tile, packed_cells
+
+
+def menu_assets(rom, font, item_names, names, techs):
+    tiles = {}
+    overrides = bytearray(0x10000)
+
+    def tile_code(tile):
+        if not any(tile):
+            return 0xFF
+        code = tiles.setdefault(bytes(tile), len(tiles) + 1)
+        if code > TILE_LIMIT:
+            raise ValueError(f'menu atlas exceeds {TILE_LIMIT} tiles')
+        return code
+
+    def put(address, data):
+        if any(overrides[address:address + len(data)]):
+            raise ValueError(f'overlapping menu translations at {address:04X}')
+        overrides[address:address + len(data)] = data
+
+    letter_tile, pack = small_font(font)
+
+    def packed_cells(visual, width, *, align_right=False):
+        return bytes(tile_code(cell) for cell in pack(visual, width, align_right=align_right))
+
+    def word_cells(text):
+        return bytes(0xFF if char == ' ' else tile_code(letter_tile(char))
+                     for char in get_display(shape(text), base_dir='R'))
 
     for address, width, text in MENU_LABELS:
         raw = rom[0x3F0000 + address:0x3F0000 + address + width]
@@ -154,6 +164,11 @@ def menu_assets(rom, font, item_names, names):
             if len(data) > 10:
                 raise ValueError(f'item {i:02X} does not fit: {item_names[i]}')
             put(address, data.ljust(10, b'\xFF'))
+    for index, (name, _) in techs.items():
+        data = word_cells(name)
+        if len(data) > 11:
+            raise ValueError(f'tech {index:02X} does not fit')
+        put(0x15C4 + 11 * index, data.rjust(11, b'\xFF'))
     # Match the stride of the native-name lookup records in bank $41.
     ui_names = b''.join(packed_cells(get_display(shape(name), base_dir='R'), 5,
                                     align_right=True).ljust(12, b'\0')

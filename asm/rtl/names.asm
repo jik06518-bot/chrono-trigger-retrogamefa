@@ -134,7 +134,7 @@ FaSmallText:
     bne .native
     cpy #$0B5E
     bcc .native
-    cpy #$15C4
+    cpy #$1ACB
     bcs .native
 .lookup:
     phx

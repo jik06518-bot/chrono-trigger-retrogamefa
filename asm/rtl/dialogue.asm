@@ -79,6 +79,7 @@ macro hook_name(address)
         nop
 endmacro
 
+%hook_name($C25A46)
 %hook_name($C25B35)
 %hook_name($C25B50)
 %hook_name($C25B6A)
@@ -406,6 +407,7 @@ FaBlendRow:
 
 incsrc "names.asm"
 incsrc "variables.asm"
+incsrc "battle.asm"
 
 ; Called at the start of the existing name substring. An explicit following
 ; pen command distinguishes an RTL name slot from an untouched fallback.
