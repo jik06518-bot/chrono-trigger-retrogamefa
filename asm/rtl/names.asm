@@ -19,6 +19,7 @@
 !ui_transfers = $5C2100
 !ui_slots = $5C2200
 !ui_overrides = $5D0000
+!equipment_slots = $5C4E00
 
 pushpc
 assert read4($C29837) == $10A220E2
@@ -177,8 +178,18 @@ FaWriteUiTile:
     rep #$20
     and #$00FF
     asl
+    ; The equipment picker scrolls independently on 2bpp BG3.
+    cpx #$4E00
+    bcc .regular
+    cpx #$5600
+    bcs .regular
+    tax
+    lda.l !equipment_slots,x
+    bra .put
+.regular:
     tax
     lda.l !ui_slots,x
+.put:
     sep #$20
     plx
     sta.l $7E0000,x
@@ -312,6 +323,18 @@ FaBattleTileQueue:
     rep #$30
     lda #$0008
     jsr FaQueueTiles
+    ; One clear row separates the heading from the full-width subtitle.
+    ldx #$0016
+    lda #$00FF
+.clear:
+    sta.w $2F54,x
+    dex
+    dex
+    bpl .clear
+    ldx #$2F94
+    ldy #$000C
+    lda #$0198
+    jsr .option
     ldx #$30DA
     ldy #$0006
     lda #$01B0
@@ -1131,3 +1154,24 @@ FaTabCaption:
     ldx #$9E0A
     ldy #$967A
     jml $C29C21
+
+; The shop packs three Latin digits into two cells. Each party member
+; has four cells, so keep the icon and use the three full-size menu
+; digits. Retain the game's colour for higher, lower and equal values.
+pushpc
+assert read4($C2DE70) == $99340799
+assert read1($C2DE97) == $60
+org $C2DE70
+    and #$FC                       ; use tile page zero for all digits
+    sta.w $3407,y
+    sta.w $3409,y
+    sta.w $340B,y
+    lda.l $5C5600,x
+    sta.w $3406,y
+    lda.l $5C5700,x
+    sta.w $3408,y
+    lda.l $5C5800,x
+    sta.w $340A,y
+    rts
+assert pc() <= $C2DE98
+pullpc

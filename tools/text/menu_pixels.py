@@ -10,11 +10,19 @@ from PIL import Image
 from tools.text.pixel_grid import joining_edges
 
 DIGITS = (
-    '0000103810000000', '0040202020202000', '0044243820202000',
+    '0000102810000000', '0040202020202000', '0044243820202000',
     '0054547840404000', '001820483c202000', '0010284444443800',
     '001820201c081000', '0044442828101000', '0010102828444400',
     '003844443c040400',
 )
+# Two-cell labels in consecutive status rows. An empty last scanline
+# keeps dots and descenders separate from the next row at native scale.
+STATUS = {
+    #             0    1    2    3    4    5    6    7
+    'سطح': '0400 0400 65AA 166A FFFC 8000 7000 0000',
+    'جان': '2200 0200 021C 8A02 89FC 8800 7008 0000',
+    'مانا': '8480 8080 8486 8489 FCF7 0000 0000 0000',
+}
 # Base outlines in isolated, final, initial and medial order.
 OUTLINES = {
     'ا': ('1010101010', '202020201f'),

@@ -150,6 +150,18 @@ class EventTests(unittest.TestCase):
             event_text(page, FixedWidthFont(), True)
         self.assertEqual(event_text(page, FixedWidthFont(), False).count('{line break}'), 2)
 
+    def test_choice_hand_reserves_only_selected_rows_on_last_page(self):
+        text = 'ا{page break}ا{line break}ا{line break}ا'
+        data = encode_dialogue(text, FixedWidthFont(), choice=6)
+        self.assertEqual(data, bytes([2, 231, 1, 1, 12, 2, 231, 1, 1, 6,
+                                      2, 216, 1, 1, 6, 2, 216, 1, 1, 0]))
+        with self.assertRaises(UnsupportedText):
+            encode_dialogue(text, FixedWidthFont(), choice=7)
+
+    def test_delay_zero_is_not_the_string_terminator(self):
+        data = encode_dialogue('ا{delay 0}ا', FixedWidthFont())
+        self.assertEqual(data, bytes([2, 231, 1, 1, 3, 0, 1, 1, 0]))
+
     def test_runtime_arguments_stay_native(self):
         font = FixedWidthFont()
         self.assertEqual(encode_dialogue('{item}{line break}{value 8}{line break}{value 16}', font),

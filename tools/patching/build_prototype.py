@@ -338,7 +338,7 @@ def main():
     rom[0x416800:0x416800 + len(choices)] = choices
     guide = keyboard_guide_assets(font)
     rom[0x5C4600:0x5C4600 + len(guide)] = guide
-    title = battle_title_assets(args.unixel, font.vazir_metrics)
+    title = battle_title_assets(font)
     rom[0x416000:0x416000 + len(title)] = title
     if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):
         raise ValueError("unexpected title graphics DMA record")

@@ -97,18 +97,26 @@ def install_years(rom, compress, decompress):
             tiles[pos] = (tiles[pos] & ~mask) | (mask if colour & (1 << i) else 0)
 
     glyphs = {
-        '۰': (0, 2, 7, 2, 0, 0), '۱': (4, 2, 2, 2, 2, 2),
-        '۲': (5, 5, 7, 1, 1, 1), '۳': (5, 7, 5, 3, 1, 1),
-        '۵': (2, 5, 5, 5, 7, 0), '۶': (3, 4, 4, 3, 2, 4),
+        '۰': (0, 0, 2, 5, 2, 0), '۱': (4, 2, 2, 2, 2, 2),
+        '۲': (5, 5, 7, 4, 4, 4), '۳': (21, 21, 31, 16, 16, 16),
+        '۵': (2, 5, 5, 5, 2, 0), '۶': (3, 4, 4, 3, 2, 4),
         '۹': (7, 5, 7, 1, 1, 1),
     }
     for tile, text, inset in ((12, '۶۵۰۰۰۰۰۰', 0), (33, '۱۲۰۰۰', 3), (36, '۶۰۰', 3),
                               (38, '۱۰۰۰', 0), (40, '۱۹۹۹', 0), (42, '۲۳۰۰', 0)):
         for y in range(5, 12):
-            for x in range(inset, inset + 4*len(text)):
-                i, dx = divmod(x - inset, 4)
-                row = glyphs[text[i]][y - 5] if y < 11 else 0
-                pixel(tile, x, y, 12 if (row << dx) & 4 else 5)
+            x = inset
+            for c in text:
+                # The two teeth of ۳ need five columns. In ۲۳۰۰, the
+                # trailing pair of zeroes use two columns each instead.
+                compact = text == '۲۳۰۰' and c == '۰'
+                width = 2 if compact else (5 if c == '۳' else 3)
+                row = glyphs[c][y - 5] if y < 11 else 0
+                if compact:
+                    row = 3 if y in (7, 8) else 0
+                for bit in range(width - 1, -2, -1):
+                    pixel(tile, x, y, 12 if bit >= 0 and row & (1 << bit) else 5)
+                    x += 1
     for tile, rows in ((8, (0x000A, 0, 0x181C, 0x2424, 0x7C44, 0x4044, 0x4858, 0x4000)),
                        (10, (0, 0, 0x00C0, 0x0120, 0x03E0, 0x0200, 0x0600, 0x0400))):
         for y, row in enumerate(rows):

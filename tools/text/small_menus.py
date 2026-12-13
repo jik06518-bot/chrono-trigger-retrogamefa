@@ -5,7 +5,7 @@ from bidi.algorithm import get_display
 from PIL import Image, ImageDraw
 
 from tools.text.keyboard import ALPHABET, FIRST_CODE, menu_tiles
-from tools.text.menu_pixels import hinted_ink
+from tools.text.menu_pixels import STATUS, hinted_ink
 from tools.text.pixel_grid import joining_edges, persian_tile
 from tools.text.persian import FORMS, STYLES, shape
 
@@ -20,15 +20,15 @@ MENU_LABELS = (
     (0xC72C, 4, 'تند'), (0xC732, 4, 'کند'), (0xC750, 3, 'خاموش'),
     (0xC765, 7, 'تأیید'), (0xC76D, 6, 'لغو'), (0xC774, 4, 'منو'),
     (0xC779, 4, 'دویدن'), (0xC77E, 3, 'نقشه'), (0xC782, 4, 'انتقال'),
-    (0xC789, 5, 'پاک‌کردن'), (0xC78F, 3, 'قدیمی'), (0xC793, 5, 'ذخیره؟'),
+    (0xC789, 5, 'ذخیره'), (0xC78F, 3, 'پاک'), (0xC793, 5, 'شود؟'),
     (0xC79B, 3, 'بله'), (0xC7A1, 2, 'نه'),
     (0xC7C0, 4, 'زمان'), (0xC7D2, 4, 'ذخیره'),
     (0xC7E3, 2, 'سطح'), (0xC7EB, 2, 'جان'), (0xC7F9, 2, 'مانا'),
     (0xC802, 5, 'نمی‌شود'), (0xC808, 8, 'این کار را کرد!'),
     (0xC834, 2, 'جان'), (0xC849, 2, 'مانا'), (0xC85A, 7, 'مانای لازم'),
     (0xC86B, 9, 'امتیاز مهارت'), (0xC875, 4, 'لازم'), (0xC880, 12, 'برای'),
-    (0xC88D, 2, 'از'), (0xC912, 5, 'پاک‌کردن'), (0xC918, 3, 'قدیمی'),
-    (0xC91C, 5, 'ذخیره؟'), (0xC924, 3, 'بله'), (0xC92A, 2, 'نه'),
+    (0xC88D, 2, 'از'), (0xC912, 5, 'ذخیره'), (0xC918, 3, 'پاک'),
+    (0xC91C, 5, 'شود؟'), (0xC924, 3, 'بله'), (0xC92A, 2, 'نه'),
     (0xC92E, 5, 'تجهیز'), (0xC939, 4, 'فروش'), (0xC943, 3, 'خرید'),
     (0xC94B, 4, 'خرید'), (0xC950, 4, 'فروش'), (0xC971, 6, 'حمله'),
     (0xC97A, 7, 'دفاع'), (0xC993, 7, 'موجودی'), (0xC99D, 10, 'تجهیزشده'),
@@ -40,7 +40,6 @@ GOLD_SUFFIXES = (0xC501, 0xC7CD, 0xC965, 0xC98F)
 TILE_RANGES = ((0x300, 160), (0x3B0, 44), (0x1A0, 16),
                (0x198, 8), (0x3F0, 15), (0x2FD, 3))
 TILE_LIMIT = sum(length for _, length in TILE_RANGES)
-PACKED_LABELS = {'سطح', 'جان', 'مانا'}
 BADGES_OFFSET = 0x2400
 BADGES_LENGTH = 4 * 12 * 32
 SHORTCUT_OFFSET = 0x3000
@@ -71,6 +70,9 @@ def menu_tile_layout():
     # Four tiles per tech tab. The two halves of the inventory badge
     # are separated by the other five stock tab graphics.
     transfers.extend(bytes.fromhex('003F80014016 804040002017 C0404000E017'))
+    # BG3 holds the scrolling equipment list. Keep the 2bpp names
+    # above the description buffers ($100..$17F).
+    transfers.extend(bytes.fromhex('00500006007C'))
     transfers.extend(b'\0' * 6)
     return transfers, slots
 
@@ -166,11 +168,21 @@ def menu_assets(rom, font, item_names, names, techs):
         if any(ch < 0xA0 for ch in raw):
             raise ValueError(f'menu label includes a command at {address:04X}')
         visual = get_display(shape(text), base_dir='R')
-        data = (packed_cells(visual, width) if text in PACKED_LABELS or len(visual) > width
-                else word_cells(text).ljust(width, b'\xFF'))
-        if address == 0xC94B:
+        if width == 2 and text in STATUS:
+            label = Image.frombytes('1', (16, 8), bytes.fromhex(STATUS[text]))
+            pixels = menu_tiles(label, 2)
+            data = bytes((tile_code(pixels[:32]), tile_code(pixels[32:])))
+        elif address in (0xC72C, 0xC732):
+            # Leave a clear row between the speed numbers and their labels.
+            cells = pack(visual, width)
+            data = bytes(tile_code(b'\0\0' + tile[:14] + bytes(16)) for tile in cells)
+        elif address == 0xC94B:
             # Leave a two-cell gap for the hand over the second option.
             data = packed_cells(visual, 3) + b'\xFF'
+        elif len(visual) > width:
+            data = packed_cells(visual, width)
+        else:
+            data = word_cells(text).ljust(width, b'\xFF')
         put(address, data)
 
     for i in range(ITEM_COUNT):
@@ -182,7 +194,9 @@ def menu_assets(rom, font, item_names, names, techs):
             data = word_cells(item_names[i])
             if len(data) > 10:
                 raise ValueError(f'item {i:02X} does not fit: {item_names[i]}')
-            put(address, data.ljust(10, b'\xFF'))
+            # Right-align the name, keeping one cell free before the
+            # price or inventory count whenever its length permits it.
+            put(address, data.rjust(9, b'\xFF').ljust(10, b'\xFF'))
     for index, (name, _) in techs.items():
         data = word_cells(name)
         if len(data) > 11:
@@ -219,4 +233,31 @@ def menu_assets(rom, font, item_names, names, techs):
         for y in range(1, 8):
             idx = offset + 2*y
             atlas[idx] |= atlas[idx - 1] >> 1
+    lookup, equipment = equipment_tiles(atlas, overrides)
+    rom[0x5C4E00:0x5C5000] = lookup
+    rom[0x5C5000:0x5C5600] = equipment
+    rom[0x5C5600:0x5C5900] = shop_numbers()
     return atlas, overrides, ui_names
+
+
+def shop_numbers():
+    """One byte per place, indexed by the game's unsigned stat value."""
+    # Reserve a gap before the next character's icon for short values.
+    rows = (f'{value:2d}'.ljust(3) for value in range(256))
+    return bytes(0xFF if c == ' ' else 0xD4 + int(c)
+                 for column in zip(*rows) for c in column)
+
+
+def equipment_tiles(atlas, overrides):
+    """Pack item glyphs into 96 BG3 cells with the same ink and shadow."""
+    codes = sorted(set(overrides[ITEM_TABLE:ITEM_TABLE + 11 * ITEM_COUNT]) - {0, 0xFF})
+    if len(codes) > 96:
+        raise ValueError('equipment names exceed the BG3 tile budget')
+    slots, sheet = bytearray(512), bytearray(96 * 16)
+    for i, code in enumerate(codes):
+        offset = (code - 1) * 32
+        if offset + 32 > len(atlas):
+            raise ValueError('invalid equipment glyph')
+        slots[code * 2:code * 2 + 2] = (0x180 + i).to_bytes(2, 'little')
+        sheet[i * 16:i * 16 + 16] = atlas[offset:offset + 16]
+    return slots, sheet

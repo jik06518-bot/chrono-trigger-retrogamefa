@@ -2,11 +2,10 @@
 
 from itertools import product
 
-from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
 
-from tools.text.pixel_grid import joining_edges, persian_tile
-from tools.text.persian import FORMS, NAME_WIDTH, STYLES, glyph_ink, shape, strengthen_strokes
+from tools.text.pixel_grid import persian_tile
+from tools.text.persian import FORMS, NAME_WIDTH, STYLES, glyph_ink
 
 FIRST_CODE = 0x70
 LETTERS = "ابپتثجچحخدذرزژسشصضطظعغفقکگلمنوهیآأؤئء"
@@ -20,10 +19,10 @@ GRID_ROWS = (
 
 
 
-def name_ink(face, char, joins=(False, False), *, height=8, max_width=7, compact=False):
+def name_ink(face, char, joins=(False, False), *, height=8, max_width=7):
     left, _, right, _ = face.getbbox(char, anchor="ls")
     scale = 3 if max_width > 7 else 4
-    width = max(3, min(max_width, round((right - left) / scale) - compact))
+    width = max(3, min(max_width, round((right - left) / scale)))
     return persian_tile(face, char, width=width, height=height,
                         baseline=5 if height == 8 else 8, joins=joins)
 
@@ -42,37 +41,6 @@ def menu_tiles(ink, tile_count, colour=3):
     return pixels
 
 
-def label_ink(face, persian_face, label, available):
-    visual = get_display(shape(label), base_dir="R")
-    for compact in (False, True):
-        pieces = []
-        width = 0
-        for char in visual:
-            if char == " ":
-                width += 4 - compact
-                continue
-            joins = joining_edges(char)
-            if char.isalpha() and not char.isascii():
-                ink = name_ink(persian_face, char, joins, compact=compact)
-            else:
-                ink = glyph_ink(face, char, height=8, baseline=5, max_width=7, threshold=96)
-            width += not joins[0]
-            pieces.append((ink, width))
-            width += ink.width
-        if width <= available:
-            canvas = Image.new("L", (width, 8))
-            for ink, x in pieces:
-                canvas.paste(ink, (x, 0))
-            return canvas
-    raise ValueError(f"{label!r} exceeds its menu width")
-
-
-def label_assets(path, labels, persian_face):
-    face = ImageFont.truetype(str(path), 37, layout_engine=ImageFont.Layout.BASIC)
-    return b"".join(menu_tiles(label_ink(face, persian_face, label, count * 8), count)
-                    for label, count in labels)
-
-
 def battle_choice_assets(font):
     from tools.text.panels import caption
 
@@ -80,13 +48,16 @@ def battle_choice_assets(font):
                     for text, count in (("فعال", 6), ("انتظار", 5)))
 
 
-def battle_title_assets(path, persian_face):
-    title_face = ImageFont.truetype(str(path), 74, layout_engine=ImageFont.Layout.RAQM)
-    title = glyph_ink(title_face, "حالت نبرد", height=24, baseline=17,
-                      max_width=96, threshold=96)
-    return menu_tiles(strengthen_strokes(title), 12, colour=15) + label_assets(
-        path, (("زمان‌دار", 6), ("نسخهٔ ۲", 6)), persian_face
-    )
+def battle_title_assets(font):
+    from tools.text.panels import caption
+
+    title = caption(font, "حالت نبرد", 96)
+    draw = ImageDraw.Draw(title)
+    for x in (8, 87):
+        draw.line((x - 6, 8, x + 6, 8), fill=255)
+        draw.polygon(((x-2, 8), (x, 6), (x+2, 8), (x, 10)), fill=255)
+    return (menu_tiles(title, 12, colour=15) +
+            menu_tiles(caption(font, "زمان‌دار، نسخهٔ ۲", 96), 12))
 
 
 def keyboard_guide_assets(font):
