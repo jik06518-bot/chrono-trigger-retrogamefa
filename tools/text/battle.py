@@ -1,7 +1,8 @@
 """Generate a battle-only 2bpp font and localized records for the US engine."""
 from bidi.algorithm import get_display
 
-from tools.text.keyboard import ALPHABET, DIGITS
+from tools.text.keyboard import ALPHABET, DIGITS, menu_tiles
+from tools.text.panels import caption
 from tools.text.persian import FORMS, encode_menu, shape
 from tools.text.small_menus import small_font
 
@@ -47,8 +48,9 @@ def battle_assets(rom, font, items, techs, enemies, defaults):
     # Redirect the existing $1000-byte DMA. Preserve icon, border, timer
     # and message tiles including the two live strips $00-1F and $30-4F.
     sheet = bytearray(rom[0x3F8C60:0x3F9C60])
-    letter, pack = small_font(font)
-    slots = iter([*range(0x80, 0xEF), *range(0xF0, 0xFF), *range(0x50, 0x5B)])
+    letter, _ = small_font(font)
+    slots = iter([*range(0x80, 0xEF), *range(0xF0, 0xFF), *range(0x50, 0x5B),
+                  *range(0x20, 0x2D), 0x71, 0x72])
     tiles = {}
 
     def set_tile(index, tile):
@@ -91,12 +93,19 @@ def battle_assets(rom, font, items, techs, enemies, defaults):
         write(rom, 0x5B15C4 + 11*i, cells(name, 11))
     for i, text in items.items():
         write(rom, 0x5B0B5E + 11*i, cells(text, 11))
-    for address, labels in ((0xCFA41, ('حمله', 'مهارت', 'آیتم')),
-                            (0xCFA6B, ('حمله', 'ترکیب', 'آیتم'))):
-        for i, label in enumerate(labels):
-            data = (cells(label, 4) if len(label) == 4 else
-                    bytes(code(tile) for tile in pack(visual(label), 4, align_right=True)))
-            write(rom, address + 14*i + 9, data)
+    # The right-hand label in the item list is four immediate operands,
+    # independent of the command window and of the inventory records.
+    for i, tile in enumerate(cells('آیتم', 4)):
+        at = 0x10A5F + i * 10
+        if rom[at:at+2] != bytes([0xA9, (0xA8, 0xCD, 0xBE, 0xC6)[i]]):
+            raise ValueError('unexpected battle item label')
+        rom[at+1] = tile
+    # The original minus glyph at $EB now contains a letter. Reuse
+    # the standard numeric separator for all three cost columns.
+    for at in (0xCFAA4, 0xCFAB6, 0xCFAC8):
+        if rom[at] != 0xEB:
+            raise ValueError('unexpected mana separator')
+        rom[at] = 0x5F
     for i, text in enumerate(('مهارت دو نفره', 'مهارت سه نفره')):
         write(rom, 0xCFB4B + 18*i, b'\x5b' + cells(text, 16) + b'\x5c')
     # The two status labels share the second tile. Use a heart and a
@@ -111,13 +120,30 @@ def battle_assets(rom, font, items, techs, enemies, defaults):
             index = font.index(form)
             rom[0x5BA100 + index] = 0x73 + DIGITS.index(c) if c in DIGITS else code(letter(form))
     rom[0x5BA100 + font.index(' ')] = 0xFF
+    # Commands own two rows of four cells. Equipment icons and old H/M/P
+    # are unused by the localized battle list, and the two old kana marks
+    # are never emitted by the generated name tables.
+    for address, labels in ((0xCFA41, ('حمله', 'فن', 'آیتم')),
+                            (0xCFA6B, ('حمله', 'تیم', 'آیتم'))):
+        for i, label in enumerate(labels):
+            strip = menu_tiles(caption(font, label, 32), 4)
+            for row in range(2):
+                start = row * 128
+                tiles_row = bytes(code(strip[j:j+32]) for j in range(start, start+128, 32))
+                write(rom, address + 14*i + 7*row + 2, tiles_row)
     write(rom, 0x5B8C60, sheet)
 
     descriptions = [''] + [techs[i][1] for i in range(1, 117)]
     descriptions.extend(('فرار ممکن نیست', 'مهارت یک نفره', 'مهارت دو نفره', 'مهارت سه نفره'))
+    # High IDs refer directly to the translated consumable descriptions
+    # in the same bank. Reserve pointer space before writing tech text.
+    descriptions.extend([''] * (0xD0 - len(descriptions)))
     write_table(rom, 0x5F8000, 0x5FB000,
                 [encode_menu((s,), font, 132 if i >= 0x76 else 216, left_edge=8, clear_tiles=True) if s else b'\0'
                  for i, s in enumerate(descriptions)])
+    for item in range(0xBD, 0xD0):
+        pos = 0x5F3800 + item*2
+        write(rom, 0x5F8000 + item*2, rom[pos:pos+2])
     redirect(rom, 0x02BE63, 0xCC3A09, 0x5F8000, 7)
     redirect(rom, 0x0D0322, 0xCC3A09, 0x5F8000, 8)
     return len(tiles)

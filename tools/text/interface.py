@@ -20,6 +20,15 @@ def install_interface(rom, font):
                 [encode_menu((name,), font, 122, left_edge=8) for name in CHAPTERS])
     rom[0x2D29A] = 0x5F
     rom[0x2D2A1:0x2D2A3] = b'\x00\xB0'
+    # The slot labels have two tiles each. The native shift still centres them.
+    if rom[0x2D2D9:0x2D2E3] != bytes.fromhex("A9FF8D0F02C231A2FED3"):
+        raise ValueError('unexpected save number pointer')
+    write_table(rom, 0x5FC000, 0x5FC100, [b'\0'] * 14 + [
+        encode_menu((c,), font, font.bitmap(c)[0], left_edge=0) for c in '۱۲۳'])
+    rom[0x2D2DA] = 0x5F
+    rom[0x2D2E1:0x2D2E3] = b'\x00\xC0'
+    from tools.text.panels import load_caption
+    rom[0x5C2E00:0x5C2F00] = load_caption(font)
     contents = ('یک {item} گرفتی!', '{value 16} زر پیدا کردی!', 'خالی است!')
     write_table(rom, 0x5AA000, 0x5AA400,
                 [encode_dialogue('{line break}' + text, font) for text in contents] + [b'\0'] * 2)

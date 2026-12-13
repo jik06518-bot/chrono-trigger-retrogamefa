@@ -114,3 +114,38 @@ FaBattleName:
     tax
     lda.l $CCF837,x
     jml $CCE690
+
+; Update the native help panel when the item cursor moves. The selected
+; record uses the same scroll + row and five-byte stride as item confirm.
+pushpc
+assert read4($C11972) == $CFFD6A22
+org $C11972
+    jsl FaItemHelp
+pullpc
+
+FaItemHelp:
+    lda.w $A0DB
+    bpl .upload
+    lda.w $9609
+    bne .upload
+    rep #$20
+    lda.w $95E6
+    clc
+    adc.w $95E5
+    and #$00FF
+    pha
+    asl
+    asl
+    clc
+    adc $01,s
+    tax
+    pla
+    sep #$20
+    lda.w $1580,x
+    cmp #$BD
+    bcc .upload
+    cmp #$D0
+    bcs .upload
+    jsl $CD0027
+.upload:
+    jml $CFFD6A

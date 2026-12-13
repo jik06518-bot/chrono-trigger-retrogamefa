@@ -380,6 +380,10 @@ FaTileRecords:
     db $7E
     dw $0140
     db $00
+    dw $7200, $2E00
+    db $5C
+    dw $0100
+    db $00
 
 FaNameCursor:
     asl
@@ -1009,3 +1013,55 @@ assert read4($C2D331) == $8D0D79BD
 org $C2D331
     lda.w $0D8C
 pullpc
+
+; The load menu title uses BG3, unlike the 4bpp party details on BG1.
+; Keep the native new-game selection and its SRAM unlock flag intact.
+pushpc
+assert read4($C2E805) == $A90D15EE
+org $C2E805
+    jml FaLoadTitle
+    nop
+pullpc
+
+FaLoadTitle:
+    rep #$30
+    lda #$0020
+    jsr FaQueueTiles
+    ldx #$007E
+    lda #$2100
+.clear:
+    sta.w $4E00,x
+    dex
+    dex
+    bpl .clear
+    lda.l $307FE2
+    and #$00FF
+    bne .plus
+    ldx #$001A
+    jsr .normal
+    bra .done
+.plus:
+    ldx #$000C
+    jsr .normal
+    ldx #$0028
+    lda #$3040
+    jsr .draw
+.done:
+    sep #$20
+    inc.w $0D15
+    lda #$1B
+    jml $C2E80A
+.normal:
+    lda #$3041
+.draw:
+    sta.w $4E00,x
+    clc
+    adc #$0008
+    sta.w $4E40,x
+    sec
+    sbc #$0007
+    inx
+    inx
+    cmp #$3048
+    bcc .draw
+    rts
