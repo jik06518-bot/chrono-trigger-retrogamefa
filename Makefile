@@ -44,3 +44,11 @@ prototype:
 .PHONY: font-sources
 font-sources:
 	$(PYTHON) tools/text/fetch_fonts.py
+
+.PHONY: audit-events
+audit-events:
+	@test -n "$(ROM)" && test -n "$(TRANSLATION)" && test -n "$(PATCHED)" || { echo "Set ROM, TRANSLATION and PATCHED paths"; exit 1; }
+	@test "$$(git -C "$(JOT)" rev-parse HEAD)" = "$(JOT_REF)"
+	@rom="$$(realpath "$(ROM)")" && source_json="$$(realpath "$(TRANSLATION)")" && patched="$$(realpath "$(PATCHED)")" && \
+	cd "$(JOT)/sourcefiles" && PYTHONPATH="$(CURDIR):$$PWD:$$PYTHONPATH" \
+		$(PYTHON) -m tools.patching.audit_events --rom "$$rom" --translation "$$source_json" --patched "$$patched"
