@@ -29,6 +29,7 @@ from tools.text.keyboard import (
 from tools.text.element_badges import install_element_badges, menu_shortcut_icons
 from tools.text.item_descriptions import install_item_descriptions
 from tools.text.window import install_window
+from tools.text.panels import tab_captions, panel_icons
 from tools.text.scene_labels import install_scene_labels
 from tools.text.small_menus import BADGES_OFFSET, SHORTCUT_OFFSET, menu_assets, menu_tile_layout
 from tools.text.settings import install_settings
@@ -184,7 +185,7 @@ def insert_menu_prompts(expanded, font):
     offsets = (0x02E4D2, 0x02E5F0, 0x02CA84, 0x02E854)
     expected = bytes.fromhex("A23BCF8E0D02A9FF8D0F02")
     prompts = [
-        ("با A حرف بزن؛ با B پاک کن.", "با Start نام را تأیید کن."),
+        ("افزودن با A، حذف با B", "تأیید نام با استارت"),
         ("دشمن حمله می‌کند،", "حتی اگر آماده نباشی!"),
         ("با حوصله آیتم بردار.", "با برنامه بجنگ."),
     ]
@@ -318,7 +319,7 @@ def main():
     rom[0x415600:0x415600 + len(name_forms)] = name_forms
     rom[0x4157F0] = font.glyphs[" "]
     rom[0x3FC9AC:0x3FC9AC + len(grid)] = grid
-    choices = battle_choice_assets(args.dialogue_font)
+    choices = battle_choice_assets(font)
     ui_tiles, ui_overrides, ui_names = menu_assets(rom, font, item_names, DEFAULT_NAMES, techs)
     rom[0x5C0000:0x5C0000 + len(ui_tiles)] = ui_tiles
     rom[0x5C2000:0x5C2000 + len(ui_names)] = ui_names
@@ -329,10 +330,14 @@ def main():
     rom[0x5C0000 + BADGES_OFFSET:0x5C0000 + BADGES_OFFSET + len(badges)] = badges
     shortcuts = menu_shortcut_icons()
     rom[0x5C0000 + SHORTCUT_OFFSET:0x5C0000 + SHORTCUT_OFFSET + len(shortcuts)] = shortcuts
+    captions, sprites = tab_captions(font)
+    rom[0x5C3600:0x5C3E00] = captions
+    rom[0x5C3E00:0x5C3E48] = sprites
+    rom[0x5C3F00:0x5C4100] = panel_icons(font)
     rom[0x5D0000:0x5E0000] = ui_overrides
     rom[0x416800:0x416800 + len(choices)] = choices
-    guide = keyboard_guide_assets(args.samim, font.vazir_metrics)
-    rom[0x415A00:0x415A00 + len(guide)] = guide
+    guide = keyboard_guide_assets(font)
+    rom[0x5C4600:0x5C4600 + len(guide)] = guide
     title = battle_title_assets(args.unixel, font.vazir_metrics)
     rom[0x416000:0x416000 + len(title)] = title
     if rom[0x02FC61:0x02FC68] != bytes.fromhex("001800367E0006"):

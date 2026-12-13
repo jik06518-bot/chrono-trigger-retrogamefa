@@ -4,16 +4,16 @@ from functools import cache
 from bidi.algorithm import get_display
 from PIL import Image, ImageDraw
 
-from tools.text.keyboard import menu_tiles
+from tools.text.keyboard import ALPHABET, FIRST_CODE, menu_tiles
 from tools.text.menu_pixels import hinted_ink
 from tools.text.pixel_grid import joining_edges, persian_tile
-from tools.text.persian import shape
+from tools.text.persian import FORMS, STYLES, shape
 
 MENU_LABELS = (
     (0xB513, 4, 'آیتم'), (0xC4ED, 2, 'سطح'), (0xC4F4, 4, 'زمان'),
-    (0xC503, 4, 'نیرو'), (0xC509, 4, 'شتاب'), (0xC50E, 3, 'ضربه'),
-    (0xC513, 3, 'جاگیری'), (0xC517, 4, 'جادو'), (0xC51D, 5, 'استقامت'),
-    (0xC523, 6, 'دفاع جادو'), (0xC52C, 3, 'تجربه'), (0xC530, 4, 'تا بعد'),
+    (0xC503, 4, 'نیرو'), (0xC509, 4, 'شتاب'), (0xC50E, 3, 'دقت'),
+    (0xC513, 3, 'گریز'), (0xC517, 4, 'جادو'), (0xC51D, 5, 'بنیه'),
+    (0xC523, 6, 'دفاع جادو'), (0xC52C, 3, 'تجربه'), (0xC530, 4, 'مانده'),
     (0xC53C, 5, 'سطح'), (0xC5C7, 2, 'جان'), (0xC5DC, 2, 'مانا'),
     (0xC5ED, 6, 'سلاح'), (0xC665, 8, 'جابه‌جایی'), (0xC66E, 11, 'چه کسی'),
     (0xC67A, 8, 'جایگزین شود؟'), (0xC683, 8, 'مصرف/نقل'), (0xC68F, 8, 'مرتب‌سازی'),
@@ -43,7 +43,7 @@ TILE_LIMIT = sum(length for _, length in TILE_RANGES)
 PACKED_LABELS = {'سطح', 'جان', 'مانا'}
 BADGES_OFFSET = 0x2400
 BADGES_LENGTH = 4 * 12 * 32
-SHORTCUT_OFFSET = 0x2A00
+SHORTCUT_OFFSET = 0x3000
 
 
 def menu_tile_layout():
@@ -59,11 +59,18 @@ def menu_tile_layout():
         source += length
     transfers.extend(BADGES_OFFSET.to_bytes(2, 'little') + BADGES_LENGTH.to_bytes(2, 'little') +
                      b'\x00\x10')
-    for i, destination in enumerate((0x4060, 0x4160, 0x4260, 0x4360)):
-        transfers.extend((SHORTCUT_OFFSET + i * 0x80).to_bytes(2, 'little') +
-                         b'\x80\x00' + destination.to_bytes(2, 'little'))
+    for i in range(4):
+        source = SHORTCUT_OFFSET + i * 0x180
+        destination = 0x4040 + i * 0x100
+        transfers.extend(source.to_bytes(2, 'little') + b'\x80\x01' +
+                         destination.to_bytes(2, 'little'))
+    # Caption sprites occupy unused rows $40..$7F of the object sheet.
+    transfers.extend(bytes.fromhex('003600080044'))
     # Settings icon and digits live in the regular menu tile set.
     transfers.extend(bytes.fromhex('002C4001400D 402D80000016'))
+    # Four tiles per tech tab. The two halves of the inventory badge
+    # are separated by the other five stock tab graphics.
+    transfers.extend(bytes.fromhex('003F80014016 804040002017 C0404000E017'))
     transfers.extend(b'\0' * 6)
     return transfers, slots
 
@@ -193,4 +200,23 @@ def menu_assets(rom, font, item_names, names, techs):
         if rom[0x3F0000 + address - 2:0x3F0000 + address + 1] != b'\x63\x7e\xa6':
             raise ValueError(f'unexpected gold suffix at {address:04X}')
         put(address, code)
-    return b''.join(tiles).ljust(TILE_LIMIT * 32, b'\0'), overrides, ui_names
+    # Use the same contextual forms as dialogue for player-entered names.
+    flags = bytearray(256)
+    name_map = bytearray([0xFF] * 1024)
+    for code, char in enumerate(ALPHABET, FIRST_CODE):
+        forms = FORMS.get(char, {})
+        flags[code] = ('final' in forms) | (('initial' in forms) << 1)
+        for neighbours in range(4):
+            style = STYLES[neighbours & flags[code]]
+            letter = forms.get(style, forms.get('isolated', char))
+            name_map[neighbours * 256 + code] = tile_code(letter_tile(letter))
+    rom[0x5C4100:0x5C4200] = flags
+    rom[0x5C4200:0x5C4600] = name_map
+    atlas = bytearray(b''.join(tiles).ljust(TILE_LIMIT * 32, b'\0'))
+    # The menu uses ink 3, dark outline 1. Do this after glyph reuse
+    # so the battle sheet can keep its own palette and shadow direction.
+    for offset in range(0, len(atlas), 32):
+        for y in range(1, 8):
+            idx = offset + 2*y
+            atlas[idx] |= atlas[idx - 1] >> 1
+    return atlas, overrides, ui_names

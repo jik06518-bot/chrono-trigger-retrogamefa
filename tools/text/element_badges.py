@@ -61,25 +61,31 @@ def install_element_badges(rom, font_path):
     return assets
 
 
+# Status, bag, tech, settings, party, save. One bit per pixel.
+SHORTCUTS = (
+    (0x003, 0x007, 0x00E, 0x01C, 0x238, 0x170, 0x0E0, 0x0E0, 0x170, 0x230, 0x400, 0x800),
+    (0x0F0, 0x1F8, 0x108, 0x7FE, 0xFFF, 0x801, 0xF9F, 0x891, 0x891, 0x861, 0x801, 0x7FE),
+    (0x030, 0x060, 0x0E0, 0x1C0, 0x3C0, 0x7FE, 0x7FE, 0x03C, 0x038, 0x070, 0x060, 0x0C0),
+    (0x000, 0x100, 0x380, 0xFFF, 0x380, 0x100, 0x008, 0x01C, 0xFFF, 0x01C, 0x008, 0x000),
+    (0x000, 0x008, 0x004, 0xFFE, 0x004, 0x008, 0x100, 0x200, 0x7FF, 0x200, 0x100, 0x000),
+    (0xFFE, 0xC13, 0xC13, 0xC13, 0xC03, 0xFFF, 0xFFF, 0x801, 0x801, 0xBFD, 0x801, 0xFFF),
+)
+
+
 def menu_shortcut_icons():
-    """Return pairs of 16-pixel bag and lightning icons for the menu sprite sheet."""
+    """Both rows of the six 16px buttons, preserving the game's cursor tiles."""
     data = bytearray()
-    # Each pair spans four neighboring SNES tiles, with 16 tiles between
-    # the sprite's upper and lower rows in VRAM.
     for selected in (False, True):
-        pixels = Image.new('L', (32, 16))
+        pixels = Image.new('L', (96, 16))
         draw = ImageDraw.Draw(pixels)
-        for x in (0, 16):
-            bright, edge, panel, symbol = (15, 11, 14, 9) if selected else (7, 2, 4, 1)
-            draw.rectangle((x + 1, 0, x + 14, 15), fill=edge)
-            draw.rectangle((x, 1, x + 15, 14), fill=edge)
-            draw.rectangle((x + 1, 1, x + 14, 14), fill=panel, outline=bright)
-            if x == 0:
-                draw.polygon(((5, 3), (10, 3), (9, 6), (12, 9), (12, 12),
-                              (11, 13), (4, 13), (3, 12), (3, 9), (6, 6)), fill=symbol)
-                draw.line((5, 7, 10, 7), fill=bright)
-            else:
-                draw.polygon(((25, 2), (20, 9), (23, 9), (22, 14),
-                              (28, 6), (24, 6)), fill=symbol)
+        edge, panel, gloss, symbol = (15, 9, 14, 15) if selected else (4, 1, 3, 7)
+        for i, mask in enumerate(SHORTCUTS):
+            x = i * 16
+            draw.rounded_rectangle((x, 0, x+14, 15), 2, fill=panel, outline=edge)
+            draw.line((x+2, 1, x+12, 1), fill=gloss)
+            for y, row in enumerate(mask):
+                for bit in range(12):
+                    if row & (0x800 >> bit):
+                        pixels.putpixel((x+bit+2, y+2), symbol)
         data.extend(indexed_menu_tiles(pixels))
     return data

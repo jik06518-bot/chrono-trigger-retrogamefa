@@ -286,8 +286,8 @@ FaKeyboardGrid:
     iny
     iny
     iny
-    ldx #$0180
-    lda #$0002
+    ldx #$0160
+    lda #$0004
     sta $00
 .guide_row:
     lda #$0010
@@ -302,7 +302,7 @@ FaKeyboardGrid:
     bne .guide_tile
     tya
     clc
-    adc #$0060
+    adc #$0020
     tay
     dec $00
     bne .guide_row
@@ -372,9 +372,9 @@ FaTileRecords:
     db $41
     dw $02C0
     db $00
-    dw $1800, $5A00
-    db $41
-    dw $0400
+    dw $1600, $4600
+    db $5C
+    dw $0800
     db $00
     dw $1A00, $9890
     db $7E
@@ -413,7 +413,8 @@ FaKeyboardKey:
     jml $C2E348
 
 ; The stock name drawer has already allocated five tiles and saved
-; caller registers. Use dedicated isolated tiles in its small name field.
+; caller registers. The editor uses a two-row preview, other menus use
+; the single-row contextual atlas.
 FaMenuName:
     pea $7E7E
     plb
@@ -450,6 +451,12 @@ FaMenuName:
 .stock:
     jml $C2F04F
 .persian:
+    cpy #!name_preview
+    beq .preview
+    cpy #!name_editor
+    beq .preview
+    jmp FaConnectedMenuName
+.preview:
     rep #$20
     pei ($00)
     pei ($02)
@@ -471,77 +478,7 @@ FaMenuName:
 .right:
     ply
     rep #$20
-    lda $00
-    cmp #!name_preview
-    beq .preview
-    cmp #!name_editor
-    bne .isolated
-.preview:
     jsr FaDrawNamePreview
-    jmp .finish
-.isolated:
-    sep #$20
-    lda #$05
-    sec
-    sbc $02
-    sta $03
-.pad:
-    lda $03
-    beq .reverse
-    lda #$FF
-    sta.l $7E0000,x
-    lda $7E
-    sta.l $7E0001,x
-    inx
-    inx
-    dec $03
-    bra .pad
-.reverse:
-    rep #$20
-    lda $00
-    clc
-    adc $02
-    tay
-    sep #$20
-.write:
-    dey
-    lda.w $0000,y
-    cmp #!digit0
-    bcc .letter
-    cmp #!last_name_code+1
-    bcc .find_digits
-.letter:
-    jsr FaPutMenuNameTile
-    dec $02
-    bne .write
-    bra .finish
-.find_digits:
-    sty $04
-.find_start:
-    cpy $00
-    beq .digits
-    dey
-    lda.w $0000,y
-    cmp #!digit0
-    bcc .digit_start
-    cmp #!last_name_code+1
-    bcc .find_start
-.digit_start:
-    iny
-.digits:
-    phy
-.next_digit:
-    lda.w $0000,y
-    jsr FaPutMenuNameTile
-    dec $02
-    cpy $04
-    beq .end_digits
-    iny
-    bra .next_digit
-.end_digits:
-    ply
-    lda $02
-    bne .write
 .finish:
     rep #$20
     pla
@@ -643,20 +580,113 @@ FaDefaultMenuName:
 .stock:
     jml $C2F04F
 
-FaPutMenuNameTile:
-    cmp #$EF
+; Menu tasks have small, adjacent stacks. Use eight bytes of saved DP
+; scratch for the source, index, destination and contextual table index.
+; $5C41xx has the two joining flags. In $5C42xx..$5C45xx the page selects
+; the available neighbours, the low byte is the original name code.
+FaConnectedMenuName:
+    rep #$20
+    pei ($00)
+    pei ($02)
+    pei ($04)
+    pei ($06)
+    sty $00
+    ldy #$0004
+    sep #$20
+.next:
+    lda ($00),y
+    cmp #!digit0
+    bcc .letter
+    cmp #!last_name_code+1
+    bcc .digits
+.letter:
+    sty $02
+    stx $04
+    sta $06
+    stz $07
+    cpy #$0000
+    beq .following
+    dey
+    jsr .flags
+    and #$02
+    lsr
+    sta $07
+    iny
+.following:
+    cpy #$0004
+    beq .draw
+    iny
+    jsr .flags
+    and #$01
+    asl
+    ora $07
+    sta $07
+.draw:
+    ldx $06
+    lda.l $5C4200,x
+    ldx $04
+    ldy $02
+    jsr .put
+    bra .advance
+.digits:
+    sty $02
+.find:
+    cpy #$0000
+    beq .start
+    dey
+    lda ($00),y
+    cmp #!digit0
+    bcc .past
+    cmp #!last_name_code+1
+    bcc .find
+.past:
+    iny
+.start:
+    sty $04
+    stz $07
+.number:
+    lda ($00),y
+    sta $06
+    phx
+    ldx $06
+    lda.l $5C4200,x
+    plx
+    jsr .put
+    cpy $02
+    beq .end
+    iny
+    bra .number
+.end:
+    ldy $04
+.advance:
+    dey
+    bpl .next
+    rep #$20
+    pla
+    sta $06
+    pla
+    sta $04
+    pla
+    sta $02
+    pla
+    sta $00
+    sep #$20
+    jml $C2F05F
+.flags:
+    lda ($00),y
+    rep #$20
+    and #$00FF
+    tax
+    sep #$20
+    lda.l $5C4100,x
+    rts
+.put:
+    cmp #$FF
     beq .blank
-    clc
-    adc.b #((!first_tile-!first_name_code)&$FF)
-    sta.l $7E0000,x
-    lda $7E
-    ora #$01
-    bra .attributes
+    jmp FaWriteUiTile
 .blank:
-    lda #$FF
     sta.l $7E0000,x
     lda $7E
-.attributes:
     sta.l $7E0001,x
     inx
     inx
@@ -1065,3 +1095,39 @@ FaLoadTitle:
     cmp #$3048
     bcc .draw
     rts
+
+; One 16px label replaces the upper arrow. Keep the lower pointer and
+; action order. The native menu clears these sprites when a tab opens.
+pushpc
+assert read4($C29C1B) == $A09E0AA2
+org $C29C1B
+    jml FaTabCaption
+    nop
+    nop
+pullpc
+
+FaTabCaption:
+    lda #$1483
+    sta.w $9592
+    lda #$4F7F
+    sta.w $959C
+    lda #$67FF
+    sta.w $959E
+    lda.w $0411
+    and #$00FF
+    asl
+    asl
+    pha
+    asl
+    clc
+    adc $01,s
+    clc
+    adc #$3E00
+    tax
+    pla
+    ldy #$071C
+    lda #$000B
+    mvn $7E,$5C
+    ldx #$9E0A
+    ldy #$967A
+    jml $C29C21

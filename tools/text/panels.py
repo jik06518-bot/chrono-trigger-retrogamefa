@@ -39,3 +39,46 @@ def load_caption(font):
             elif x and y and ink.getpixel((x-1, y-1)):
                 data[offset] |= mask
     return data
+
+
+def tab_captions(font):
+    """Build 16 large sprites and six three-entry OAM records."""
+    from tools.text.keyboard import menu_tiles
+
+    sheet = Image.new('L', (128, 32))
+    records = bytearray()
+    slot = 0
+    for text, count in (('تجهیزات', 3), ('آیتم', 2), ('مهارت', 3),
+                        ('تنظیمات', 3), ('گروه', 2), ('ذخیره', 3)):
+        mask = caption(font, text, count*16)
+        for i in range(count):
+            x, y = slot % 8 * 16, slot // 8 * 16
+            sheet.paste(mask.crop((i*16, 0, (i+1)*16, 16)), (x, y))
+            records.extend((128 - count*8 + i*16, 97, 0x40 + y*2 + x//8, 0x3E))
+            slot += 1
+        if count == 2:
+            records.extend(b'\0\xe0\0\xe0')
+    if slot != 16 or len(records) != 72:
+        raise ValueError('shortcut caption sprite budget exceeded')
+    return menu_tiles(sheet, 16, colour=13), records
+
+
+def panel_icons(font):
+    """Match the inventory badge to the shortcut and number the tech tabs."""
+    from tools.text.element_badges import indexed_menu_tiles, SHORTCUTS
+    from PIL import ImageDraw
+
+    digits = bytearray()
+    for c in '۱۲۳':
+        face = Image.new('L', (16, 16))
+        draw = ImageDraw.Draw(face)
+        draw.rounded_rectangle((0, 0, 15, 15), 3, fill=6, outline=3)
+        face.paste(1, (0, 0, 16, 16), caption(font, c, 16))
+        digits.extend(indexed_menu_tiles(face))
+    bag = Image.new('L', (16, 16))
+    ImageDraw.Draw(bag).rounded_rectangle((0, 0, 15, 15), 2, fill=1, outline=6)
+    for y, row in enumerate(SHORTCUTS[1]):
+        for x in range(12):
+            if row & (0x800 >> x):
+                bag.putpixel((x+2, y+2), 7)
+    return digits + indexed_menu_tiles(bag)

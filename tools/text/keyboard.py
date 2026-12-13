@@ -73,17 +73,11 @@ def label_assets(path, labels, persian_face):
                     for label, count in labels)
 
 
-def battle_choice_assets(path):
-    face = ImageFont.truetype(str(path), 13, layout_engine=ImageFont.Layout.RAQM)
-    layout = dict(anchor="ls", direction="rtl", language="fa")
-    assets = bytearray()
-    for text, count in (("فعال", 6), ("انتظار", 5)):
-        left, _, right, _ = face.getbbox(text, **layout)
-        ink = Image.new("L", (count * 8, 16))
-        ImageDraw.Draw(ink).text(((ink.width - right + left) // 2 - left, 11),
-                                 text, font=face, fill=255, **layout)
-        assets.extend(menu_tiles(ink.point(lambda pixel: 255 if pixel >= 99 else 0), count))
-    return assets
+def battle_choice_assets(font):
+    from tools.text.panels import caption
+
+    return b''.join(menu_tiles(caption(font, text, count * 8), count)
+                    for text, count in (("فعال", 6), ("انتظار", 5)))
 
 
 def battle_title_assets(path, persian_face):
@@ -95,29 +89,35 @@ def battle_title_assets(path, persian_face):
     )
 
 
-def keyboard_guide_assets(path, persian_face):
-    return label_assets(path, (
-        ("حذف با B", 8),
-        ("افزودن با A", 8),
-        ("تأیید نام با START", 16),
-    ), persian_face)
+def keyboard_guide_assets(font):
+    from tools.text.element_badges import indexed_menu_tiles
+    from tools.text.panels import caption
+
+    guide = Image.new("L", (128, 32))
+    draw = ImageDraw.Draw(guide)
+    for x, text, key in ((0, "حذف", "B"), (64, "افزودن", "A")):
+        guide.paste(3, (x, 0, x+44, 16), caption(font, text, 44))
+        draw.rounded_rectangle((x+44, 1, x+58, 14), 4, fill=1, outline=2)
+        guide.paste(3, (x+44, 0, x+60, 16), caption(font, key, 16))
+    guide.paste(3, (0, 16, 128, 32), caption(font, "تأیید نام با استارت", 128))
+    return indexed_menu_tiles(guide)
 
 
-def wide_keyboard(face, key_face):
+def wide_keyboard(font):
+    from tools.text.element_badges import indexed_menu_tiles
+    from tools.text.panels import caption
+
     assets = bytearray()
-    digit_face = key_face.font_variant(size=50)
-    for char in ALPHABET:
-        ink = (glyph_ink(digit_face, char, height=12, baseline=8, max_width=9, threshold=104)
-               if char in DIGITS else name_ink(face, char, height=12, max_width=11))
-        canvas = Image.new("L", (16, 16))
-        canvas.paste(ink, ((16 - ink.width) // 2, 1))
-        assets.extend(menu_tiles(canvas, 2))
-    space = Image.new("L", (16, 16))
-    for x in range(4, 12):
-        space.putpixel((x, 9), 255)
-    for x in (4, 11):
-        space.putpixel((x, 8), 255)
-    assets.extend(menu_tiles(space, 2))
+    for char in ALPHABET + " ":
+        cell = Image.new("L", (16, 16))
+        draw = ImageDraw.Draw(cell)
+        draw.rounded_rectangle((0, 0, 14, 14), 2, fill=1)
+        if char == " ":
+            draw.line(((3, 7), (3, 9), (11, 9), (11, 7)), fill=3)
+        else:
+            mask = caption(font, char, 16)
+            cell.paste(3, (0, 0, 16, 16), mask)
+        assets.extend(indexed_menu_tiles(cell))
     if len(assets) != 0x1800:
         raise ValueError("large keyboard exceeds its DMA allocation")
     if len({bytes(assets[i:i + 128]) for i in range(0, len(assets), 128)}) != 48:
@@ -184,4 +184,4 @@ def keyboard_assets(path, dialogue_font):
     grid = bytes(codes[char] for row in GRID_ROWS for char in reversed(row))
     if len(grid) != 80 or len(ALPHABET) != 47:
         raise ValueError("keyboard exceeds reserved ROM or VRAM space")
-    return tiles, shape_table, grid, preview_top + preview_bottom, wide_keyboard(face, key_face)
+    return tiles, shape_table, grid, preview_top + preview_bottom, wide_keyboard(dialogue_font)
